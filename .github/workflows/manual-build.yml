@@ -35,6 +35,25 @@ jobs:
       - name: 检出仓库
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
 
+      - name: 生成统一构建版本号
+        env:
+          CONFIG_NAME: ${{ github.event.inputs.config_name }}
+        run: |
+          set -euo pipefail
+          NOW="$(TZ=Asia/Shanghai date +"%Y%m%d%H%M%S")"
+          [ "${#NOW}" -eq 14 ] || { echo "❌ 构建版本号长度错误: $NOW"; exit 1; }
+          BUILD_TS="${NOW:0:8}_${NOW:8:6}"
+          BUILD_TS_HUMAN="${NOW:0:4}-${NOW:4:2}-${NOW:6:2} ${NOW:8:2}:${NOW:10:2}:${NOW:12:2}"
+          RELEASE_TAG="${CONFIG_NAME}-${NOW:0:4}.${NOW:4:2}.${NOW:6:2}-${NOW:8:2}-${NOW:10:2}"
+          {
+            echo "BUILD_VERSION=$NOW"
+            echo "BUILD_TS=$BUILD_TS"
+            echo "BUILD_TS_HUMAN=$BUILD_TS_HUMAN"
+            echo "RELEASE_TAG=$RELEASE_TAG"
+            echo "FILE_DATE=_${NOW:0:8}${NOW:8:4}"
+          } >> "$GITHUB_ENV"
+          echo "统一构建版本: $NOW / tag: $RELEASE_TAG"
+
       - name: 释放磁盘空间
         uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
         with:
@@ -193,7 +212,6 @@ jobs:
           make -j$(nproc) |& tee build.log || make -j1 V=s |& tee -a build.log
           ccache -s || true
           echo "status=success" >> $GITHUB_OUTPUT
-          echo "FILE_DATE=$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
 
       - name: 编译后硬性校验（固件 / manifest / AES / PE 固件）
         if: steps.compile.outputs.status == 'success'

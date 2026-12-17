@@ -22,6 +22,10 @@ git_sparse_clone_pinned "$MAOFAN_BRANCH" "$MAOFAN_REPO" "$MAOFAN_COMMIT" \
 git_sparse_clone_pinned "$LUCKY_BRANCH" "$LUCKY_REPO" "$LUCKY_COMMIT" \
   luci-app-lucky lucky
 
+# ---- fwota 在线升级插件（固定 commit 稀疏克隆）----
+git_sparse_clone_pinned "$FWOTA_BRANCH" "$FWOTA_REPO" "$FWOTA_COMMIT" \
+  fwota luci-app-fwota
+
 # ---- 已知上游包修复（全部带版本/存在性守卫，上游已修复则不改）----
 
 # 1) ttyd 1.7.7 + libwebsockets 5.1.0：server.c 中 lws_service(context, 0)

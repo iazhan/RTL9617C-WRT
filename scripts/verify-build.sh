@@ -60,6 +60,10 @@ for opt in luci-app-openclash lucky luci-app-lucky; do
     REQUIRED_PKGS+=("${opt}")
   fi
 done
+if [ -n "${CFG_SRC}" ] && [ -f "${CFG_SRC}" ] && \
+   grep -q '^CONFIG_PACKAGE_luci-app-fwota=y' "${CFG_SRC}"; then
+  REQUIRED_PKGS+=(luci-app-fwota fwota)
+fi
 
 for pkg in "${REQUIRED_PKGS[@]}"; do
   if grep -qE "^${pkg}([[:space:]]|$)" "${MANIFEST}"; then

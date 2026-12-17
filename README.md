@@ -33,6 +33,7 @@
 | 常用工具 | `ttyd` / `luci-app-ttyd`、`luci-app-upnp`、`watchcat` / `luci-app-watchcat`、`luci-app-autoreboot`、`luci-app-wol`、`curl`、`iperf3`、`ethtool-full`、`htop`、`tcpdump-mini`、`openssh-sftp-server` | 中文语言包、UPnP、断网守护、定时重启、网络唤醒、2.5G 测速与 SFTP 支持 |
 | 纯有线（NOWIFI） | `NOWIFI=true`、`diy-4-nowifi.sh`、`post-defconfig` | defconfig 前后两阶段剔除无线包与残留，清理 `/etc/config/wireless` 与 LuCI 无线菜单 |
 | 第三方组件 | MaoFan（`89b5af1`）、Lucky（`c173056`）、OpenClash Meta 内核（`b39bb7f`） | 固定 commit 保证可复现，Release 页面自动列出 |
+| 在线固件升级 | `luci-app-fwota` + `fwota`（固定 commit） | 通用插件，默认 `scheme=auto` 适配本仓库 Release；菜单 **系统 → 固件在线升级**，默认仅检查/下载/校验，不自动刷写 |
 
 ## 两个关键构建约束
 
@@ -52,6 +53,20 @@
   - manifest 包含核心包与配置启用的可选包
   - 内核 `.config` 包含 AES 硬件加密符号
   - `build_dir` 中存在源码编译的 `pe-offload.bin` 且不超过 32 KiB
+
+## 在线固件升级（fwota）
+
+本仓库通过固定 commit 的通用插件 [`iazhan/luci-app-fwota`](https://github.com/iazhan/luci-app-fwota) 提供 **系统 → 固件在线升级** 页面（需要先把该插件仓库推送到 GitHub，CI 按 `scripts/third-party-sources.sh` 中固定的 commit 稀疏克隆 `fwota` 与 `luci-app-fwota` 到 `package/`）。
+
+- 默认配置由 `scripts/diy-6-fwota.sh` 写入 OpenWrt 树 `files/` 覆盖层：
+  - `/etc/fwota-version`：编译前统一生成的 `BUILD_VERSION`（北京时间 `YYYYMMDDHHMMSS`）
+  - `/etc/config/fwota`：`scheme=auto`、`repo=iazhan/RTL9617C-WRT`、`device=youhua_pt1500_h01_2p5g`、`config_name=PT1500-H01`、`auto_check=1`、`auto_download=0`、`auto_apply=0`
+- 版本来源统一：编译前只生成一次 `BUILD_VERSION`，同时用于 `/etc/fwota-version`、Release tag（`PT1500-H01-YYYY.MM.DD-HH-MM`）和资产时间戳（`YYYYMMDD_HHMMSS`）。
+- Release 仍保留 `sha256sums_pretty.txt`；并额外生成可选的 `fwota.json` 清单（指向正式 `sysupgrade` 资产，不是硬依赖，缺失时插件自动回退 filename 方案）。
+- OTA 资产只认正式 `*-squashfs-sysupgrade.itb`；`*-initramfs-recovery.itb` 会被插件按 `initramfs`/`recovery` 关键词拒绝。
+- 默认禁止自动刷写与降级；`auto_apply` 如需开启必须显式配置，且仍完整执行设备匹配、SHA-256 校验与 `sysupgrade -T`；不会修改 `/lib/upgrade/keep.d/*`，也不依赖 eMMC 分区或 `/mnt/fwstore`。
+
+详细配置、manifest 格式与故障排查见插件仓库 `README.md`。
 
 ## 目录结构
 
@@ -80,6 +95,7 @@
 │  ├─ diy-3-fix_mbedtls.sh   # mbedtls GCC14 修复
 │  ├─ diy-4-nowifi.sh        # NOWIFI 预处理
 │  ├─ diy-5-openclash.sh     # OpenClash keep.d 与 Meta 内核打包
+│  ├─ diy-6-fwota.sh         # 写入 /etc/fwota-version 与默认 /etc/config/fwota
 │  └─ verify-build.sh        # 编译后硬性校验
 └─ README.md / AGENTS.md / LICENSE
 ```
@@ -88,16 +104,17 @@
 
 1. 推送到 `main`（或手动触发 `Build ImmortalWrt` / `手动触发编译`）。
 2. 工作流执行顺序：
+   0. 生成统一构建版本号（`BUILD_VERSION` / `BUILD_TS` / `RELEASE_TAG`）
    1. 克隆 `crysister/rtl9617c-immortalwrt`
    2. `prepare-openwrt.sh pre-feeds`（`customize.sh`）
    3. `./scripts/feeds update -a`
    4. `prepare-openwrt.sh load-config`（复制 `configs/PT1500-H01.config` 为 `.config`）
-   5. `prepare-openwrt.sh run-diy-scripts`（按编号执行 `diy-*.sh`）
+   5. `prepare-openwrt.sh run-diy-scripts`（按编号执行 `diy-*.sh`，其中 `diy-6-fwota.sh` 注入 fwota 版本与默认配置）
    6. `prepare-openwrt.sh install-feeds`（选择性安装 feed 包）
    7. `make defconfig` + 严格校验目标/设备/所有选中包/核心包/AES 内核符号 + `post-defconfig`
    8. `make download` → `make -j$(nproc)`（失败回退 `make -j1 V=s`）
-   9. `verify-build.sh` 硬性校验
-   10. 整理固件、上传 Artifacts、生成 Release（PR 只编译不出 Release）
+   9. `verify-build.sh` 硬性校验（配置启用 fwota 时额外校验 manifest 包含 `fwota` / `luci-app-fwota`）
+   10. 整理固件、上传 Artifacts、生成 Release（含 `sha256sums_pretty.txt` 与可选 `fwota.json`；PR 只编译不出 Release）
 
 CI 环境要点：
 

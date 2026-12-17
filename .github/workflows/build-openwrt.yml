@@ -89,6 +89,25 @@ jobs:
       - name: 检出仓库
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
 
+      - name: 生成统一构建版本号
+        env:
+          CONFIG_NAME: ${{ matrix.config }}
+        run: |
+          set -euo pipefail
+          NOW="$(TZ=Asia/Shanghai date +"%Y%m%d%H%M%S")"
+          [ "${#NOW}" -eq 14 ] || { echo "❌ 构建版本号长度错误: $NOW"; exit 1; }
+          BUILD_TS="${NOW:0:8}_${NOW:8:6}"
+          BUILD_TS_HUMAN="${NOW:0:4}-${NOW:4:2}-${NOW:6:2} ${NOW:8:2}:${NOW:10:2}:${NOW:12:2}"
+          RELEASE_TAG="${CONFIG_NAME}-${NOW:0:4}.${NOW:4:2}.${NOW:6:2}-${NOW:8:2}-${NOW:10:2}"
+          {
+            echo "BUILD_VERSION=$NOW"
+            echo "BUILD_TS=$BUILD_TS"
+            echo "BUILD_TS_HUMAN=$BUILD_TS_HUMAN"
+            echo "RELEASE_TAG=$RELEASE_TAG"
+            echo "FILE_DATE=_${NOW:0:8}${NOW:8:4}"
+          } >> "$GITHUB_ENV"
+          echo "统一构建版本: $NOW / tag: $RELEASE_TAG"
+
       - name: 释放磁盘空间
         uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
         with:
@@ -310,9 +329,6 @@ jobs:
           if [ $(wc -l < DEVICES) -gt 1 ]; then echo "MultiDevice" > DEVICE_NAME; else cat DEVICES > DEVICE_NAME; fi
           [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
 
-          echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
-          echo "BUILD_TS=$(TZ=Asia/Shanghai date +"%Y%m%d_%H%M%S")" >> $GITHUB_ENV
-          echo "BUILD_TS_HUMAN=$(TZ=Asia/Shanghai date +"%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
 
       - name: 编译后硬性校验（固件 / manifest / AES / PE 固件）
         if: steps.compile.outputs.status == 'success'
@@ -379,6 +395,8 @@ jobs:
 
           shopt -s nullglob
 
+          MANIFEST_ASSET=""
+          MANIFEST_DEVICE=""
           for f in *; do
             [ -f "$f" ] || continue
 
@@ -421,7 +439,35 @@ jobs:
 
             NEW="${PREFIX}_${CFG}_${DEVICE}_${TYPE}_${TS}.${EXT}"
             cp -f "$f" "$OUT/$NEW"
+
+            if [[ "$TYPE" == "sysupgrade" ]]; then
+              MANIFEST_ASSET="$NEW"
+              MANIFEST_DEVICE="$DEVICE"
+            fi
           done
+
+          # 可选 Release 清单：只指向正式 sysupgrade 资产（不是硬依赖）
+          if [ -n "$MANIFEST_ASSET" ] && [ -n "$MANIFEST_DEVICE" ]; then
+            MANIFEST_SHA="$(sha256sum "$OUT/$MANIFEST_ASSET" | awk '{print $1}')"
+            MANIFEST_VERSION="${BUILD_VERSION:?缺少统一构建版本号 BUILD_VERSION}"
+            MANIFEST_PUBLISHED="${BUILD_VERSION:0:4}-${BUILD_VERSION:4:2}-${BUILD_VERSION:6:2}T${BUILD_VERSION:8:2}:${BUILD_VERSION:10:2}:${BUILD_VERSION:12:2}+08:00"
+            python3 - "$OUT/fwota.json" "$MANIFEST_DEVICE" "$MANIFEST_VERSION" "$MANIFEST_ASSET" "$MANIFEST_SHA" "$MANIFEST_PUBLISHED" <<'PY_MANIFEST'
+          import json, sys
+          out, device, version, asset, sha256, published = sys.argv[1:7]
+          data = {
+              "device": device,
+              "version": version,
+              "asset": asset,
+              "sha256": sha256,
+              "published_at": published,
+              "notes": "Automated build " + published,
+          }
+          with open(out, "w", encoding="utf-8") as fh:
+              json.dump(data, fh, ensure_ascii=False, indent=2)
+              fh.write("\n")
+          PY_MANIFEST
+            echo "已生成可选清单: $OUT/fwota.json (asset=$MANIFEST_ASSET)"
+          fi
 
           cd "$OUT"
           sha256sum * > sha256sums_pretty.txt
@@ -433,7 +479,7 @@ jobs:
         if: steps.compile.outputs.status == 'success'
         run: |
           set -euo pipefail
-          SAFE_TAG="${{ matrix.config }}-$(TZ=Asia/Shanghai date +"%Y.%m.%d-%H-%M")"
+          SAFE_TAG="${RELEASE_TAG:?缺少统一构建版本号 RELEASE_TAG}"
           echo "release_tag=$SAFE_TAG" >> $GITHUB_OUTPUT
 
           PRETTY_NAME="R${{ env.BUILD_TS_HUMAN }} for ${{ matrix.config }}"
