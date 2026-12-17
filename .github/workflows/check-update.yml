@@ -1,0 +1,63 @@
+name: 检查上游更新
+
+on:
+  schedule:
+    # 每6小时检查一次上游是否有新提交
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: check-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: 检查源码更新
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+
+    steps:
+      # 状态存在 Actions Cache 里，key 用当前 run_id 保证不会命中，
+      # 实际靠 restore-keys 取最近一次保存的缓存。
+      - name: 恢复已编译的上游 commit
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .upstream_commit
+          key: upstream-commit-${{ github.run_id }}
+          restore-keys: |
+            upstream-commit-
+
+      - name: 检查上游更新
+        id: check
+        run: |
+          set -euo pipefail
+          REPO_URL="https://github.com/crysister/rtl9617c-immortalwrt"
+          BRANCH="master"
+
+          LATEST_COMMIT=$(git ls-remote "$REPO_URL" "refs/heads/$BRANCH" | cut -f1)
+          echo "上游最新 commit: ${LATEST_COMMIT:-<空>}"
+
+          if [ -z "$LATEST_COMMIT" ]; then
+            echo "❌ 无法获取 $REPO_URL 的 $BRANCH 分支，请检查上游仓库地址或分支名是否已变更"
+            exit 1
+          fi
+
+          LOCAL_COMMIT="$(tr -d '[:space:]' < .upstream_commit 2>/dev/null || true)"
+          echo "上次编译 commit: ${LOCAL_COMMIT:-<无记录>}"
+
+          if [ "$LATEST_COMMIT" != "$LOCAL_COMMIT" ]; then
+            echo "发现新提交，触发编译"
+            echo "has_update=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "无新提交，跳过编译"
+            echo "has_update=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # 本 job 不检出仓库（状态存在 Cache 里），所以必须显式 --repo，
+      # 否则 gh 会去找本地 .git 并报 "not a git repository"。
+      - name: 触发编译
+        if: steps.check.outputs.has_update == 'true'
+        run: gh workflow run build-openwrt.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

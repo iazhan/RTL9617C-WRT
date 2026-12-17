@@ -1,0 +1,556 @@
+name: Build ImmortalWrt
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'configs/**'
+      - 'scripts/**'
+      - '.github/workflows/build-openwrt.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'configs/**'
+      - 'scripts/**'
+      - '.github/workflows/build-openwrt.yml'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: '编译目标 (留空则编译所有 configs/*.config)'
+        required: false
+        default: ''
+      clean_build:
+        description: '是否全量编译 (true/false)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: build-openwrt-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 上游：crysister/rtl9617c-immortalwrt（master，Linux 6.18）
+  REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt
+  REPO_BRANCH: master
+  TZ: Asia/Shanghai
+
+jobs:
+  matrix:
+    name: 生成编译矩阵
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: 生成目标矩阵
+        id: set-matrix
+        run: |
+          set -euo pipefail
+          command -v jq >/dev/null 2>&1 || {
+            sudo apt-get update -y
+            sudo apt-get install -y jq
+          }
+          if [ -n "${{ github.event.inputs.target }}" ]; then
+            echo "matrix={\"include\":[{\"config\":\"${{ github.event.inputs.target }}\"}]}" >> $GITHUB_OUTPUT
+          else
+            set -o pipefail
+            files=$(printf '%s\n' configs/*.config 2>/dev/null | sed 's#.*/##; s/\.config$//')
+            configs=$(echo "$files" | grep -v '^default$' || true)
+            if [ -z "$configs" ]; then
+              echo 'matrix={"include":[{"config":"default"}]}' >> $GITHUB_OUTPUT
+            else
+              matrix=$(echo "$configs" | jq -R . | jq -sc '{include: [.[] | {config: .}]}')
+              echo "matrix=$matrix" >> $GITHUB_OUTPUT
+            fi
+          fi
+
+  build:
+    name: 编译 ${{ matrix.config }}
+    needs: matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: write
+      actions: write
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJson(needs.matrix.outputs.matrix) }}
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: 释放磁盘空间
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: 初始化编译环境（ImmortalWrt + LLVM MIPS + Rust musl）
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ca-certificates ccache clang clang-18 cmake \
+            cpio curl device-tree-compiler fakeroot file flex gawk gettext git \
+            gcc-multilib g++-multilib gperf haveged help2man intltool jq lld \
+            lld-18 llvm llvm-18 lib32gcc-s1 libc6-dev-i386 libdw-dev libelf-dev \
+            libglib2.0-dev libgmp3-dev libgnutls28-dev libltdl-dev libmpc-dev \
+            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool libyaml-dev lrzsz nano ninja-build p7zip-full \
+            patch pkgconf python3 python3-cryptography python3-docutils \
+            python3-pip python3-ply python3-pyelftools python3-requests \
+            qemu-utils quilt re2c rsync scons sharutils squashfs-tools \
+            subversion swig texinfo unzip vim wget xmlto xxd zlib1g-dev zstd
+          sudo -E apt-get -qq autoremove --purge
+          sudo -E apt-get -qq clean
+          sudo timedatectl set-timezone "$TZ"
+          sudo mkdir -p /workdir
+          sudo chown "$USER:$GROUPS" /workdir
+
+          # Rust 工具链：rtl9617c-pon-control 的 OMCI 静态库需要 aarch64 musl target
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup target add aarch64-unknown-linux-musl
+
+          echo ">>> 关键工具链版本："
+          clang --version | head -n 1
+          ld.lld --version | head -n 1
+          llvm-objcopy --version | head -n 1
+          llvm-objdump --version | head -n 1
+          rustc --version
+          cargo --version
+          rustup target list --installed | grep -q 'aarch64-unknown-linux-musl'
+          df -hT
+
+      - name: 克隆源码
+        working-directory: /workdir
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --single-branch --branch "$REPO_BRANCH" "$REPO_URL" openwrt
+          ln -sf /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
+
+      - name: 加载自定义 feeds
+        env:
+          CONFIG_NAME: ${{ matrix.config }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" pre-feeds
+
+      - name: 更新 feeds（不执行 install -a）
+        run: |
+          set -euo pipefail
+          cd openwrt
+          ./scripts/feeds update -a
+
+      - name: 加载配置文件
+        env:
+          CONFIG_NAME: ${{ matrix.config }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" load-config
+
+      - name: 执行自定义脚本 (编译前)
+        env:
+          CONFIG_NAME: ${{ matrix.config }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" run-diy-scripts
+
+      - name: 选择性安装 feeds 包
+        env:
+          CONFIG_NAME: ${{ matrix.config }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" install-feeds
+
+      - name: 重新同步配置
+        env:
+          CONFIG_NAME: ${{ matrix.config }}
+        run: |
+          set -euo pipefail
+          cd openwrt
+          # OpenWrt 没有 olddefconfig 目标；make olddefconfig 会落入万能规则
+          # 触发交互式 menuconfig（无 TTY 时报 Error opening terminal: unknown）。
+          make defconfig
+
+          SRC_CFG="$GITHUB_WORKSPACE/configs/${CONFIG_NAME}.config"
+          [ -f "$SRC_CFG" ] || SRC_CFG="$GITHUB_WORKSPACE/configs/default.config"
+
+          fail=0
+
+          # 1) 目标平台与设备 profile
+          for sym in \
+            CONFIG_TARGET_rtl9617c=y \
+            CONFIG_TARGET_rtl9617c_generic=y; do
+            if grep -qx "$sym" .config; then
+              echo "OK: $sym"
+            else
+              echo "❌ defconfig 后缺少 $sym，请检查 ${CONFIG_NAME}.config 是否匹配当前上游"
+              fail=1
+            fi
+          done
+          while IFS= read -r sym; do
+            [ -n "$sym" ] || continue
+            if grep -qx "$sym" .config; then
+              echo "OK: $sym"
+            else
+              echo "❌ defconfig 后设备 profile 丢失: $sym"
+              fail=1
+            fi
+          done < <(grep -E '^CONFIG_TARGET_[A-Za-z0-9_]+_DEVICE_[A-Za-z0-9_]+=y$' "$SRC_CFG" || true)
+
+          # 2) 配置文件中每个选中的 PACKAGE 都必须保留，避免编出"成功但缺包"的固件
+          while IFS= read -r pkg; do
+            [ -n "$pkg" ] || continue
+            if grep -qx "CONFIG_PACKAGE_${pkg}=y" .config; then
+              echo "OK: CONFIG_PACKAGE_${pkg}=y"
+            else
+              echo "❌ 配置包在 defconfig 后丢失: ${pkg}"
+              fail=1
+            fi
+          done < <(sed -n -E 's/^CONFIG_PACKAGE_([A-Za-z0-9_.+-]+)=y$/\1/p' "$SRC_CFG" | sort -u)
+
+          # 3) 核心硬性依赖（PT1500-H01 不可裁剪项）
+          for sym in \
+            CONFIG_PACKAGE_rtl9617c-pon-control=y \
+            CONFIG_PACKAGE_rtl9617c-pe-offload=y \
+            CONFIG_PACKAGE_kmod-rtl9617c-pe=y \
+            CONFIG_PACKAGE_luci-app-rtl9617c-pon=y; do
+            grep -qx "$sym" "$SRC_CFG" || { echo "❌ 源配置缺少核心项: $sym"; fail=1; }
+            grep -qx "$sym" .config || { echo "❌ defconfig 后核心项丢失: $sym"; fail=1; }
+          done
+
+          # 4) 内核内建 AES 硬件加密（target 配置源头）
+          for sym in \
+            CONFIG_CRYPTO_DEV_REALTEK_TAURUS \
+            CONFIG_CRYPTO_AES_ARM64 \
+            CONFIG_CRYPTO_AES_ARM64_CE; do
+            if grep -qx "${sym}=y" target/linux/rtl9617c/config-6.18; then
+              echo "OK: ${sym}=y (target/linux/rtl9617c/config-6.18)"
+            else
+              echo "❌ 上游目标配置缺少 ${sym}=y"
+              fail=1
+            fi
+          done
+
+          [ "$fail" -eq 0 ] || exit 1
+          grep -E '^CONFIG_TARGET_(rtl9617c|.*DEVICE)|^CONFIG_PACKAGE_(rtl9617c|kmod-rtl9617c|luci-theme)' .config | head -20
+
+          # defconfig 会把被 select 的符号重新算回 y，NOWIFI 配置需要在这里再修剪一次
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" post-defconfig
+
+          # 默认主题（第三方固定 commit），确认 defconfig 后仍在
+          # shellcheck source=/dev/null
+          source "$GITHUB_WORKSPACE/scripts/lib-builder-config.sh"
+          load_builder_cfg "$(builder_cfg_path "${CONFIG_NAME}")"
+          for pkg in "$DEFAULT_THEME" "$THEME_CONFIG_PACKAGE"; do
+            [ -n "$pkg" ] || continue
+            grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || {
+              echo "❌ 默认主题相关包 ${pkg} 在 defconfig 后丢失，固件会缺少默认主题"
+              exit 1
+            }
+          done
+
+      - name: 缓存 dl 和 ccache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            openwrt/dl
+            /workdir/.ccache
+          key: ${{ runner.os }}-immortalwrt-rtl9617c-${{ matrix.config }}-${{ hashFiles('configs/*.config', 'configs/*.cfg', 'scripts/**/*.sh') }}
+          restore-keys: |
+            ${{ runner.os }}-immortalwrt-rtl9617c-${{ matrix.config }}-
+            ${{ runner.os }}-immortalwrt-rtl9617c-
+            ${{ runner.os }}-openwrt-
+
+      - name: 下载编译依赖
+        id: download
+        run: |
+          set -euo pipefail
+          cd openwrt
+          make download -j$(nproc)
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" clean-downloads
+
+      - name: 开始编译固件
+        id: compile
+        run: |
+          set -euo pipefail
+          cd openwrt
+          export CCACHE_DIR=/workdir/.ccache
+          export CCACHE_COMPRESS=1
+          ccache -M 2G || true
+          ccache -s || true
+          echo -e "$(nproc) 线程编译中..."
+          make -j$(nproc) |& tee build.log || make -j1 V=s |& tee -a build.log
+          ccache -s || true
+          echo "status=success" >> $GITHUB_OUTPUT
+
+          grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' | grep -v '^ROOTFS$' > DEVICES
+          if [ $(wc -l < DEVICES) -gt 1 ]; then echo "MultiDevice" > DEVICE_NAME; else cat DEVICES > DEVICE_NAME; fi
+          [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
+
+          echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
+          echo "BUILD_TS=$(TZ=Asia/Shanghai date +"%Y%m%d_%H%M%S")" >> $GITHUB_ENV
+          echo "BUILD_TS_HUMAN=$(TZ=Asia/Shanghai date +"%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
+
+      - name: 编译后硬性校验（固件 / manifest / AES / PE 固件）
+        if: steps.compile.outputs.status == 'success'
+        env:
+          CONFIG_NAME: ${{ matrix.config }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/verify-build.sh" /workdir/openwrt "$GITHUB_WORKSPACE/configs/${CONFIG_NAME}.config"
+
+      - name: 记录已编译的上游 commit
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          set -euo pipefail
+          git -C /workdir/openwrt log -1 --format=%H > "$GITHUB_WORKSPACE/.upstream_commit"
+          echo "已编译上游 commit: $(cat "$GITHUB_WORKSPACE/.upstream_commit")"
+
+      - name: 保存上游 commit 状态到 Actions Cache
+        if: github.event_name != 'pull_request' && steps.compile.outputs.status == 'success'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .upstream_commit
+          key: upstream-commit-${{ github.run_id }}-${{ matrix.config }}
+
+      - name: 检查磁盘空间
+        if: (!cancelled())
+        run: df -hT
+
+      - name: 整理固件文件
+        id: organize
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          set -euo pipefail
+          cd openwrt/bin/targets/*/*
+          KERNEL_VER=$(find -type f -name "*.manifest" -exec grep -oP '^kernel - \K.*?(?=~|-\d+-)' {} \; | head -1)
+          [ -n "$KERNEL_VER" ] && echo "KERNEL_VER=$KERNEL_VER" >> $GITHUB_ENV
+          rm -rf packages
+          echo "FIRMWARE=$PWD" >> $GITHUB_ENV
+          echo "status=success" >> $GITHUB_OUTPUT
+
+      - name: 上传固件到 Artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.organize.outputs.status == 'success'
+        with:
+          name: ImmortalWrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}
+          retention-days: 7
+
+      - name: 生成统一风格 Release 文件名（前缀自动解析）
+        if: steps.organize.outputs.status == 'success'
+        run: |
+          set -euo pipefail
+          cd "${{ env.FIRMWARE }}"
+
+          CFG="${{ matrix.config }}"
+          TS="${{ env.BUILD_TS }}"
+
+          OUT="$PWD/release_pretty"
+          mkdir -p "$OUT"
+
+          for f in build.config config.buildinfo feeds.buildinfo version.buildinfo \
+                   profiles.json *.manifest Packages.tar.gz sha256sums; do
+            [ -f "$f" ] && cp -f "$f" "$OUT/"
+          done
+
+          shopt -s nullglob
+
+          for f in *; do
+            [ -f "$f" ] || continue
+
+            # 固件：sysupgrade / factory / initramfs recovery
+            case "$f" in
+              *sysupgrade*|*factory*|*initramfs*recovery*) ;;
+              *) continue ;;
+            esac
+
+            base="$(basename "$f")"
+            PREFIX="${base%%-*}"
+            [ -z "$PREFIX" ] && PREFIX="firmware"
+
+            if [[ "$base" == *sysupgrade* ]]; then
+              TYPE="sysupgrade"
+            elif [[ "$base" == *recovery* ]]; then
+              TYPE="recovery"
+            elif [[ "$base" == *factory* ]]; then
+              TYPE="factory"
+            else
+              continue
+            fi
+
+            if [[ "$base" == *.img.gz ]]; then
+              EXT="img.gz"
+            elif [[ "$base" == *.tar.gz ]]; then
+              EXT="tar.gz"
+            else
+              EXT="${base##*.}"
+            fi
+
+            # 常见：<prefix>-rtl9617c-generic-<device>-(squashfs|initramfs)-(sysupgrade|recovery).<ext>
+            DEVICE="unknown"
+            if [[ "$base" =~ ^[^-]+-[^-]+-[^-]+-(.+)-(squashfs|initramfs)-(factory|sysupgrade|recovery)\..+$ ]]; then
+              DEVICE="${BASH_REMATCH[1]}"
+            else
+              DEVICE="$(echo "$base" | sed -E 's/^[^-]+-[^-]+-[^-]+-//; s/-(squashfs|initramfs)-.*$//')"
+              [ -z "$DEVICE" ] && DEVICE="unknown"
+            fi
+
+            NEW="${PREFIX}_${CFG}_${DEVICE}_${TYPE}_${TS}.${EXT}"
+            cp -f "$f" "$OUT/$NEW"
+          done
+
+          cd "$OUT"
+          sha256sum * > sha256sums_pretty.txt
+
+          echo "PRETTY_DIR=$OUT" >> $GITHUB_ENV
+
+      - name: 生成 Release 标签与标题
+        id: tag
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          set -euo pipefail
+          SAFE_TAG="${{ matrix.config }}-$(TZ=Asia/Shanghai date +"%Y.%m.%d-%H-%M")"
+          echo "release_tag=$SAFE_TAG" >> $GITHUB_OUTPUT
+
+          PRETTY_NAME="R${{ env.BUILD_TS_HUMAN }} for ${{ matrix.config }}"
+          echo "release_name=$PRETTY_NAME" >> $GITHUB_OUTPUT
+
+          cd /workdir/openwrt
+          COMMIT_FULL=$(git log -1 --format="%H")
+          COMMIT_HASH="${COMMIT_FULL:0:8}"
+          COMMIT_AUTHOR=$(git log -1 --format="%an")
+          COMMIT_AUTHOR="${COMMIT_AUTHOR//|/\\|}"
+          COMMIT_DATE=$(git log -1 --format="%cd" --date=format:"%Y-%m-%d")
+          COMMIT_MSG=$(git log -1 --format="%s")
+          COMMIT_MSG="${COMMIT_MSG//|/\\|}"
+          cd $GITHUB_WORKSPACE
+
+          CONFIG="${{ matrix.config }}"
+          REPO_SLUG="${REPO_URL#https://github.com/}"
+          source "$GITHUB_WORKSPACE/scripts/lib-builder-config.sh"
+          CFG_FILE="$(builder_cfg_path "$CONFIG")"
+          load_builder_cfg "$CFG_FILE"
+          source "$GITHUB_WORKSPACE/scripts/third-party-sources.sh"
+
+          {
+            echo "$DESC"
+            echo ""
+            echo "---"
+            echo ""
+            echo "## 📦 固件信息"
+            echo ""
+            echo "| 项目 | 内容 |"
+            echo "|------|------|"
+            echo "| 🎯 设备 | 友华 PT1500-H01 2.5G（RTL9617C / Taurus） |"
+            echo "| 🧩 平台 | \`rtl9617c / generic\`（配置 \`${CONFIG}\`） |"
+            echo "| 🌐 管理地址 | \`${DEFAULT_IP}\`（用户 \`root\`，无密码） |"
+            echo "| 🎨 默认主题 | \`${DEFAULT_THEME}\` |"
+            if [ "$NOWIFI" = "true" ]; then
+              echo "| 📶 无线 | 无（纯有线机型） |"
+            elif [ -n "$WIFI_SSID" ]; then
+              echo "| 📶 WiFi 名称 | \`${WIFI_SSID}\` |"
+              echo "| 🔐 WiFi 密码 | \`${WIFI_PASSWORD}\` |"
+            fi
+            echo ""
+            echo "## 🔖 源码版本"
+            echo ""
+            echo "| 项目 | 内容 |"
+            echo "|------|------|"
+            echo "| 📚 上游仓库 | [${REPO_SLUG}](${REPO_URL}) |"
+            echo "| 🌿 分支 | \`${REPO_BRANCH}\` |"
+            echo "| 🔖 提交 | [\`${COMMIT_HASH}\`](${REPO_URL}/commit/${COMMIT_FULL}) |"
+            echo "| 👤 作者 | ${COMMIT_AUTHOR} |"
+            echo "| 📅 提交日期 | ${COMMIT_DATE} |"
+            echo "| 📝 提交说明 | ${COMMIT_MSG} |"
+            echo ""
+            echo "> 🛠️ 编译时间：${{ env.BUILD_TS_HUMAN }}（北京时间）"
+            echo ""
+            emit_third_party_markdown
+            echo ""
+            echo "## 📁 产物说明"
+            echo ""
+            echo "| 文件 | 用途 |"
+            echo "|------|------|"
+            echo "| \`*_sysupgrade_*.itb\` | 正式系统固件，U-Boot 刷写或 \`sysupgrade\` 升级 |"
+            echo "| \`*_recovery_*.itb\` | RAM 救援镜像，U-Boot 恢复时使用 |"
+            echo "| \`sha256sums_pretty.txt\` | Release 内全部文件的 SHA256 校验值 |"
+            echo "| \`config.buildinfo\` / \`*.manifest\` | 本次构建配置与已安装软件包清单 |"
+            echo ""
+            echo "## ⚠️ 刷机须知"
+            echo ""
+            echo "- 仅限 **友华 PT1500-H01 2.5G**（\`youhua,pt1500-h01-2p5g\`），切勿与其他机型混刷。"
+            echo "- 首次从原厂迁移前务必完整备份原厂分区；进 U-Boot 恢复页时网线插普通千兆 LAN 口。"
+            echo "- 升级前可校验：\`sysupgrade -T <image.itb>\`，并确认 \`cat /tmp/sysinfo/board_name\`。"
+          } > release.txt
+
+          echo "status=success" >> $GITHUB_OUTPUT
+
+      - name: 发布到 Release
+        uses: softprops/action-gh-release@5be0e66d93ac7ed76da52eca8bb058f665c3a5fe
+        if: github.event_name != 'pull_request' && steps.tag.outputs.status == 'success'
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          name: ${{ steps.tag.outputs.release_name }}
+          body_path: release.txt
+          files: ${{ env.PRETTY_DIR }}/*
+
+      - name: 删除旧的 Releases
+        uses: dev-drprasad/delete-older-releases@dfbe6be2a006e9475dfcbe5b8d201f1824c2a9fe
+        if: github.event_name != 'pull_request' && steps.compile.outputs.status == 'success'
+        continue-on-error: true
+        with:
+          keep_latest: 5
+          delete_tags: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 删除旧的 Workflow 运行记录
+        uses: Mattraks/delete-workflow-runs@bd2822c9d98065c9766fb1f4bbc32325c47de4fb
+        if: github.event_name != 'pull_request' && steps.compile.outputs.status == 'success'
+        continue-on-error: true
+        with:
+          retain_days: 1
+          keep_minimum_runs: 3
+
+      - name: 收集失败日志
+        if: failure()
+        run: |
+          set -euo pipefail
+          mkdir -p failure-logs
+          [ -d openwrt/logs ] && cp -r openwrt/logs failure-logs/ || true
+          [ -f openwrt/.config ] && cp openwrt/.config failure-logs/ || true
+          [ -f openwrt/.config.old ] && cp openwrt/.config.old failure-logs/ || true
+          [ -f openwrt/build.log ] && cp openwrt/build.log failure-logs/ || true
+
+      - name: 上传失败日志
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ImmortalWrt_fail_logs_${{ matrix.config }}_${{ github.run_id }}
+          path: failure-logs
+          retention-days: 7

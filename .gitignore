@@ -1,0 +1,23 @@
+# 编译产物
+openwrt/
+bin/
+build_dir/
+staging_dir/
+tmp/
+logs/
+
+# 本地参考仓库（只读克隆，不入库）
+refs/
+
+# 系统文件
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# 敏感信息
+.env
+secrets/
+
+# 本地 AI 记忆/上下文
+.workbuddy-ai/

@@ -1,0 +1,15 @@
+# 统一行尾：构建在 Ubuntu runner 上执行，shell / YAML / config 必须是 LF。
+# 不加约束时，Windows 下 core.autocrlf 或编辑器另存很容易把 CRLF 提交进来，
+# CI 上的 bash 脚本会因为行尾的 \r 报 "command not found" 之类的怪错。
+* text=auto eol=lf
+
+*.sh     text eol=lf
+*.yml    text eol=lf
+*.yaml   text eol=lf
+*.config text eol=lf
+*.cfg    text eol=lf
+*.md     text eol=lf
+
+*.png binary
+*.jpg binary
+*.gif binary

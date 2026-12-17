@@ -1,0 +1,237 @@
+name: 手动触发编译
+
+on:
+  workflow_dispatch:
+    inputs:
+      config_name:
+        description: '配置文件名 (不含 .config 后缀，如: PT1500-H01)'
+        required: true
+        default: 'PT1500-H01'
+      ssh_debug:
+        description: '是否开启 SSH 调试 (true/false)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: manual-build-${{ github.ref }}-${{ github.event.inputs.config_name }}
+  cancel-in-progress: true
+
+env:
+  # 上游：crysister/rtl9617c-immortalwrt（master，Linux 6.18）
+  REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt
+  REPO_BRANCH: master
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    name: 手动编译 [${{ github.event.inputs.config_name }}]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: 释放磁盘空间
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: 初始化编译环境（ImmortalWrt + LLVM MIPS + Rust musl）
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ca-certificates ccache clang clang-18 cmake \
+            cpio curl device-tree-compiler fakeroot file flex gawk gettext git \
+            gcc-multilib g++-multilib gperf haveged help2man intltool jq lld \
+            lld-18 llvm llvm-18 lib32gcc-s1 libc6-dev-i386 libdw-dev libelf-dev \
+            libglib2.0-dev libgmp3-dev libgnutls28-dev libltdl-dev libmpc-dev \
+            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool libyaml-dev lrzsz nano ninja-build p7zip-full \
+            patch pkgconf python3 python3-cryptography python3-docutils \
+            python3-pip python3-ply python3-pyelftools python3-requests \
+            qemu-utils quilt re2c rsync scons sharutils squashfs-tools \
+            subversion swig texinfo unzip vim wget xmlto xxd zlib1g-dev zstd
+          sudo timedatectl set-timezone "$TZ"
+          sudo mkdir -p /workdir
+          sudo chown "$USER:$GROUPS" /workdir
+
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup target add aarch64-unknown-linux-musl
+
+          clang --version | head -n 1
+          rustc --version
+
+      - name: SSH 调试连接
+        uses: mxschmitt/action-tmate@c0afd6f790e3a5564914980036ebf83216678101
+        if: github.event.inputs.ssh_debug == 'true'
+        timeout-minutes: 30
+
+      - name: 克隆源码
+        working-directory: /workdir
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --single-branch --branch "$REPO_BRANCH" "$REPO_URL" openwrt
+          ln -sf /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
+
+      - name: 加载自定义 feeds
+        env:
+          CONFIG_NAME: ${{ github.event.inputs.config_name }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" pre-feeds
+
+      - name: 更新 feeds（不执行 install -a）
+        run: |
+          set -euo pipefail
+          cd openwrt
+          ./scripts/feeds update -a
+
+      - name: 加载配置
+        env:
+          CONFIG_NAME: ${{ github.event.inputs.config_name }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" load-config
+
+      - name: 执行自定义脚本 (编译前)
+        env:
+          CONFIG_NAME: ${{ github.event.inputs.config_name }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" run-diy-scripts
+
+      - name: 选择性安装 feeds 包
+        env:
+          CONFIG_NAME: ${{ github.event.inputs.config_name }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" install-feeds
+
+      - name: 重新同步配置
+        env:
+          CONFIG_NAME: ${{ github.event.inputs.config_name }}
+        run: |
+          set -euo pipefail
+          cd openwrt
+          make defconfig
+
+          SRC_CFG="$GITHUB_WORKSPACE/configs/${CONFIG_NAME}.config"
+          [ -f "$SRC_CFG" ] || SRC_CFG="$GITHUB_WORKSPACE/configs/default.config"
+
+          fail=0
+          for sym in \
+            CONFIG_TARGET_rtl9617c=y \
+            CONFIG_TARGET_rtl9617c_generic=y; do
+            grep -qx "$sym" .config || { echo "❌ defconfig 后缺少 $sym"; fail=1; }
+          done
+          while IFS= read -r sym; do
+            [ -n "$sym" ] || continue
+            grep -qx "$sym" .config || { echo "❌ defconfig 后设备 profile 丢失: $sym"; fail=1; }
+          done < <(grep -E '^CONFIG_TARGET_[A-Za-z0-9_]+_DEVICE_[A-Za-z0-9_]+=y$' "$SRC_CFG" || true)
+          while IFS= read -r pkg; do
+            [ -n "$pkg" ] || continue
+            grep -qx "CONFIG_PACKAGE_${pkg}=y" .config || { echo "❌ 配置包在 defconfig 后丢失: ${pkg}"; fail=1; }
+          done < <(sed -n -E 's/^CONFIG_PACKAGE_([A-Za-z0-9_.+-]+)=y$/\1/p' "$SRC_CFG" | sort -u)
+          [ "$fail" -eq 0 ] || exit 1
+
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" post-defconfig
+
+          # shellcheck source=/dev/null
+          source "$GITHUB_WORKSPACE/scripts/lib-builder-config.sh"
+          load_builder_cfg "$(builder_cfg_path "${CONFIG_NAME}")"
+          for pkg in "$DEFAULT_THEME" "$THEME_CONFIG_PACKAGE"; do
+            [ -n "$pkg" ] || continue
+            grep -q "^CONFIG_PACKAGE_${pkg}=y" .config || {
+              echo "❌ 默认主题相关包 ${pkg} 在 defconfig 后丢失"
+              exit 1
+            }
+          done
+
+      - name: 缓存 dl 和 ccache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            openwrt/dl
+            /workdir/.ccache
+          key: ${{ runner.os }}-manual-${{ github.event.inputs.config_name }}-${{ hashFiles('configs/*.config', 'configs/*.cfg', 'scripts/**/*.sh') }}
+          restore-keys: |
+            ${{ runner.os }}-manual-${{ github.event.inputs.config_name }}-
+            ${{ runner.os }}-manual-
+
+      - name: 下载依赖
+        run: |
+          set -euo pipefail
+          cd openwrt
+          make download -j$(nproc)
+          bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" clean-downloads
+
+      - name: 编译固件
+        id: compile
+        run: |
+          set -euo pipefail
+          cd openwrt
+          export CCACHE_DIR=/workdir/.ccache
+          ccache -M 2G || true
+          make -j$(nproc) |& tee build.log || make -j1 V=s |& tee -a build.log
+          ccache -s || true
+          echo "status=success" >> $GITHUB_OUTPUT
+          echo "FILE_DATE=$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
+
+      - name: 编译后硬性校验（固件 / manifest / AES / PE 固件）
+        if: steps.compile.outputs.status == 'success'
+        env:
+          CONFIG_NAME: ${{ github.event.inputs.config_name }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/verify-build.sh" /workdir/openwrt "$GITHUB_WORKSPACE/configs/${CONFIG_NAME}.config"
+
+      - name: 整理固件
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          set -euo pipefail
+          cd openwrt/bin/targets/rtl9617c/generic
+          rm -rf packages
+          echo "FIRMWARE=$PWD" >> $GITHUB_ENV
+
+      - name: 上传固件
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.compile.outputs.status == 'success'
+        with:
+          name: ImmortalWrt_${{ github.event.inputs.config_name }}_${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}
+          retention-days: 14
+
+      - name: 收集失败日志
+        if: failure()
+        run: |
+          set -euo pipefail
+          mkdir -p failure-logs
+          [ -f openwrt/.config ] && cp openwrt/.config failure-logs/ || true
+          [ -f openwrt/.config.old ] && cp openwrt/.config.old failure-logs/ || true
+          [ -f openwrt/build.log ] && cp openwrt/build.log failure-logs/ || true
+
+      - name: 上传失败日志
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ImmortalWrt_manual_fail_logs_${{ github.event.inputs.config_name }}_${{ github.run_id }}
+          path: failure-logs
+          retention-days: 7

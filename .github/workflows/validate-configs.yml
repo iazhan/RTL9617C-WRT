@@ -1,0 +1,141 @@
+name: Validate Configs & Scripts
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'configs/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Validate config files
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(configs/*.config)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "❌ 未找到 configs/*.config"
+            exit 1
+          fi
+          checked=0
+          for f in "${files[@]}"; do
+            if [ "$(basename "$f" .config)" = 'default' ]; then
+              echo "ℹ️ 跳过模板配置: $f"
+              continue
+            fi
+            grep -q '^CONFIG_TARGET_rtl9617c=y' "$f" || {
+              echo "❌ $f 缺少 CONFIG_TARGET_rtl9617c=y"
+              exit 1
+            }
+            grep -q '^CONFIG_TARGET_rtl9617c_generic=y' "$f" || {
+              echo "❌ $f 缺少 CONFIG_TARGET_rtl9617c_generic=y"
+              exit 1
+            }
+            grep -qE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_[A-Za-z0-9_]+=y' "$f" || {
+              echo "❌ $f 缺少目标设备 profile (CONFIG_TARGET_rtl9617c_generic_DEVICE_*=y)"
+              exit 1
+            }
+            # 不可裁剪核心包
+            for sym in \
+              CONFIG_PACKAGE_rtl9617c-pon-control=y \
+              CONFIG_PACKAGE_rtl9617c-pe-offload=y \
+              CONFIG_PACKAGE_kmod-rtl9617c-pe=y \
+              CONFIG_PACKAGE_luci-app-rtl9617c-pon=y; do
+              grep -qx "$sym" "$f" || {
+                echo "❌ $f 缺少必需项: $sym"
+                exit 1
+              }
+            done
+            checked=$((checked + 1))
+          done
+          if [ "$checked" -eq 0 ]; then
+            echo "❌ 除 default.config 模板外没有任何设备配置"
+            exit 1
+          fi
+          echo "✅ config 文件基础检查通过（$checked 个设备配置）"
+
+      - name: Validate cfg files
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          allowed_keys='^(DEFAULT_IP|DEFAULT_THEME|THEME_CONFIG_PACKAGE|DEFAULT_HOSTNAME|BUILDER_NAME|RELEASES_URL|DESC|WIFI_SSID|WIFI_PASSWORD|NOWIFI)='
+          cfg_files=(configs/*.cfg)
+          if [ ${#cfg_files[@]} -eq 0 ]; then
+            echo "❌ 未找到 configs/*.cfg"
+            exit 1
+          fi
+          for f in "${cfg_files[@]}"; do
+            while IFS= read -r line; do
+              [[ "$line" =~ $allowed_keys ]] || {
+                echo "❌ $f 包含未支持的键: $line"
+                exit 1
+              }
+            done < <(grep -Ev '^(#|$)' "$f")
+
+            ip=$(sed -n 's/^DEFAULT_IP=//p' "$f" | head -n1 | tr -d ' ')
+            if [ -n "$ip" ] && [[ ! "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+              echo "❌ $f DEFAULT_IP 格式不正确: $ip"
+              exit 1
+            fi
+
+            nowifi=$(sed -n 's/^NOWIFI=//p' "$f" | head -n1 | tr -d ' ')
+            if [ -n "$nowifi" ] && [ "$nowifi" != 'true' ] && [ "$nowifi" != 'false' ]; then
+              echo "❌ $f NOWIFI 仅支持 true/false"
+              exit 1
+            fi
+          done
+          echo "✅ cfg 文件检查通过"
+
+      - name: Validate script naming
+        run: |
+          set -euo pipefail
+          if [ -f scripts/customize.sh ]; then
+            echo "✅ customize.sh 存在"
+          fi
+          shopt -s nullglob
+          for f in scripts/diy-*.sh; do
+            base=$(basename "$f")
+            if [[ ! "$base" =~ ^diy-[0-9]+-[a-zA-Z0-9._-]+\.sh$ ]]; then
+              echo "❌ 脚本命名不规范: $base"
+              exit 1
+            fi
+          done
+          echo "✅ diy 脚本命名检查通过"
+
+      - name: Guard known-bad build commands
+        run: |
+          set -euo pipefail
+          # 构建约束回归守卫：禁止全量 feeds install -a 与不存在的 make olddefconfig。
+          # 注释行不参与检查。
+          if grep -RnE '\./scripts/feeds[[:space:]]+install[[:space:]]+-a|make[[:space:]]+olddefconfig' \
+               scripts .github/workflows/build-openwrt.yml .github/workflows/manual-build.yml \
+               | grep -vE ':[0-9]+:[[:space:]]*#'; then
+            echo "❌ 检测到禁止使用的命令（feeds install -a / make olddefconfig）"
+            exit 1
+          fi
+          echo "✅ 未检测到 feeds install -a / make olddefconfig"
+
+      - name: Shell syntax check
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for f in scripts/*.sh; do
+            bash -n "$f"
+          done
+          echo "✅ shell 语法检查通过"
