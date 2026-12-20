@@ -451,7 +451,7 @@ jobs:
             MANIFEST_SHA="$(sha256sum "$OUT/$MANIFEST_ASSET" | awk '{print $1}')"
             MANIFEST_VERSION="${BUILD_VERSION:?缺少统一构建版本号 BUILD_VERSION}"
             MANIFEST_PUBLISHED="${BUILD_VERSION:0:4}-${BUILD_VERSION:4:2}-${BUILD_VERSION:6:2}T${BUILD_VERSION:8:2}:${BUILD_VERSION:10:2}:${BUILD_VERSION:12:2}+08:00"
-            python3 - "$OUT/fwota.json" "$MANIFEST_DEVICE" "$MANIFEST_VERSION" "$MANIFEST_ASSET" "$MANIFEST_SHA" "$MANIFEST_PUBLISHED" <<'PY_MANIFEST'
+            python3 - "$OUT/wrtupdate.json" "$MANIFEST_DEVICE" "$MANIFEST_VERSION" "$MANIFEST_ASSET" "$MANIFEST_SHA" "$MANIFEST_PUBLISHED" <<'PY_MANIFEST'
           import json, sys
           out, device, version, asset, sha256, published = sys.argv[1:7]
           data = {
@@ -466,7 +466,7 @@ jobs:
               json.dump(data, fh, ensure_ascii=False, indent=2)
               fh.write("\n")
           PY_MANIFEST
-            echo "已生成可选清单: $OUT/fwota.json (asset=$MANIFEST_ASSET)"
+            echo "已生成可选清单: $OUT/wrtupdate.json (asset=$MANIFEST_ASSET)"
           fi
 
           cd "$OUT"

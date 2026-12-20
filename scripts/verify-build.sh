@@ -61,8 +61,8 @@ for opt in luci-app-openclash lucky luci-app-lucky; do
   fi
 done
 if [ -n "${CFG_SRC}" ] && [ -f "${CFG_SRC}" ] && \
-   grep -q '^CONFIG_PACKAGE_luci-app-fwota=y' "${CFG_SRC}"; then
-  REQUIRED_PKGS+=(luci-app-fwota fwota)
+   grep -q '^CONFIG_PACKAGE_luci-app-wrtupdate=y' "${CFG_SRC}"; then
+  REQUIRED_PKGS+=(luci-app-wrtupdate wrtupdate)
 fi
 
 for pkg in "${REQUIRED_PKGS[@]}"; do

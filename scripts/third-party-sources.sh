@@ -15,9 +15,9 @@ LUCKY_REPO="https://github.com/gdy666/luci-app-lucky"
 LUCKY_BRANCH="main"
 LUCKY_COMMIT="c1730565c6df4ab30d345cf73584f03f5cc7bc8f"
 
-FWOTA_REPO="https://github.com/iazhan/luci-app-fwota"
-FWOTA_BRANCH="main"
-FWOTA_COMMIT="cf67c35b5803d717f48fbd57ab63b1dea95a5818"
+WRTUPDATE_REPO="https://github.com/iazhan/luci-app-wrtupdate"
+WRTUPDATE_BRANCH="main"
+WRTUPDATE_COMMIT="bd7785c62fc3f23833cd989eb16a0a5b5a88f59a"
 
 # OpenClash 的 Meta 内核（clash_meta）不在插件包里，单独放在 core 分支。
 # 固定 commit + tar.gz 的 sha256，构建时直接打进镜像。
@@ -67,7 +67,7 @@ emit_third_party_markdown() {
 - \`maofan-data\`: [huladabang/luci-theme-maofan@${MAOFAN_COMMIT}](https://github.com/huladabang/luci-theme-maofan/commit/${MAOFAN_COMMIT})
 - \`maofan-stun\`: [huladabang/luci-theme-maofan@${MAOFAN_COMMIT}](https://github.com/huladabang/luci-theme-maofan/commit/${MAOFAN_COMMIT})
 - \`luci-app-lucky\` / \`lucky\`: [gdy666/luci-app-lucky@${LUCKY_COMMIT}](https://github.com/gdy666/luci-app-lucky/commit/${LUCKY_COMMIT})
-- \`fwota\` / \`luci-app-fwota\`: [iazhan/luci-app-fwota@${FWOTA_COMMIT}](https://github.com/iazhan/luci-app-fwota/commit/${FWOTA_COMMIT})
+- \`wrtupdate\` / \`luci-app-wrtupdate\`: [iazhan/luci-app-wrtupdate@${WRTUPDATE_COMMIT}](https://github.com/iazhan/luci-app-wrtupdate/commit/${WRTUPDATE_COMMIT})
 - \`clash_meta\`（OpenClash Meta 内核）: [vernesong/OpenClash@${OPENCLASH_CORE_COMMIT}](https://github.com/vernesong/OpenClash/commit/${OPENCLASH_CORE_COMMIT})
 - \`luci-app-openclash\`: 使用上游 \`immortalwrt/luci\` feed 内置包
 EOF
