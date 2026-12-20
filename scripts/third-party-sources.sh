@@ -17,7 +17,7 @@ LUCKY_COMMIT="c1730565c6df4ab30d345cf73584f03f5cc7bc8f"
 
 WRTUPDATE_REPO="https://github.com/iazhan/luci-app-wrtupdate"
 WRTUPDATE_BRANCH="main"
-WRTUPDATE_COMMIT="c260d2e276e0a065b8b8864bc6b56c69964f8e01"
+WRTUPDATE_COMMIT="f5b80eff5ee6bef6475847654589e79ee012e064"
 
 # OpenClash 的 Meta 内核（clash_meta）不在插件包里，单独放在 core 分支。
 # 固定 commit + tar.gz 的 sha256，构建时直接打进镜像。
