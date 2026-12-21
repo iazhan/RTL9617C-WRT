@@ -60,7 +60,8 @@
 
 - 默认配置由 `scripts/diy-6-wrtupdate.sh` 写入 OpenWrt 树 `files/` 覆盖层：
   - `/etc/wrtupdate-version`：编译前统一生成的 `BUILD_VERSION`（北京时间 `YYYYMMDDHHMMSS`）
-  - `/etc/config/wrtupdate`：`scheme=auto`、`repo=iazhan/RTL9617C-WRT`、`device=youhua_pt1500_h01_2p5g`、`config_name=PT1500-H01`、`auto_check=1`、`auto_download=0`、`auto_apply=0`
+  - `/etc/config/wrtupdate`：默认 `scheme=auto`、`repo=iazhan/RTL9617C-WRT`、`device=youhua_pt1500_h01_2p5g`、`config_name=PT1500-H01`、`mirror_mode=auto`、`auto_check=1`、`auto_download=0`、`auto_apply=0`
+- 编译期预配置：可编辑 `configs/PT1500-H01.wrtupdate.conf`（或通过环境变量 `WRTUPDATE_*` 覆盖，优先级：环境变量 > 配置文件 > 脚本默认值）预置仓库地址、设备标识、配置名称、镜像模式、自动检查等；`diy-6-wrtupdate.sh` 会校验后写入 `/etc/config/wrtupdate`，用户仍可在页面“升级设置”修改
 - 版本来源统一：编译前只生成一次 `BUILD_VERSION`，同时用于 `/etc/wrtupdate-version`、Release tag（`PT1500-H01-YYYY.MM.DD-HH-MM`）和资产时间戳（`YYYYMMDD_HHMMSS`）。
 - Release 仍保留 `sha256sums_pretty.txt`；并额外生成可选的 `wrtupdate.json` 清单（指向正式 `sysupgrade` 资产，不是硬依赖，缺失时插件自动回退 filename 方案）。
 - OTA 资产只认正式 `*-squashfs-sysupgrade.itb`；`*-initramfs-recovery.itb` 会被插件按 `initramfs`/`recovery` 关键词拒绝。
