@@ -29,10 +29,10 @@
 | 硬件加密 | 内核内建 `CONFIG_CRYPTO_DEV_REALTEK_TAURUS`、`CONFIG_CRYPTO_AES_ARM64`、`CONFIG_CRYPTO_AES_ARM64_CE` | 编译期与编译后双重校验，AES 硬件加密不占主核 |
 | 界面与主题 | `luci` + `luci-ssl`、`luci-theme-maofan`、`luci-app-maofan` / `maofan-data` / `maofan-stun`、`luci-theme-bootstrap`、`default-settings`、`zoneinfo-asia` | 简体中文，默认 MaoFan（固定 commit，首次启动自动激活），Bootstrap 备用；状态页显示构建署名 |
 | 时区 / 面板灯 | `config_generate` 固化 `CST-8` / `Asia/Shanghai`、`ntp.aliyun.com` + `time.google.com`；`board.d/01_leds` | 不静态写入 `/etc/config/system`，由 `board_name` 自动生成 WAN + LAN2/3/4 网口灯 trigger（2.5G LAN1 灯由 RTL8221B 硬件驱动） |
-| 透明代理 / 内网穿透 | `luci-app-openclash`（上游 feed 内置）+ `clash_meta` 内核、`lucky` + `luci-app-lucky` | OpenClash 开箱可用，Meta 内核打包进镜像（下载失败仅告警）；Lucky 固定 commit |
+| 透明代理 / 内网穿透 | `luci-app-nikki` + `nikki` + `mihomo-meta` 内核、`lucky` + `luci-app-lucky` | Nikki 开箱可用（mihomo Meta 内核源码编译随镜像打包）；Lucky 固定 commit |
 | 常用工具 | `ttyd` / `luci-app-ttyd`、`luci-app-upnp`、`watchcat` / `luci-app-watchcat`、`luci-app-autoreboot`、`luci-app-wol`、`curl`、`iperf3`、`ethtool-full`、`htop`、`tcpdump-mini`、`openssh-sftp-server` | 中文语言包、UPnP、断网守护、定时重启、网络唤醒、2.5G 测速与 SFTP 支持 |
 | 纯有线（NOWIFI） | `NOWIFI=true`、`diy-4-nowifi.sh`、`post-defconfig` | defconfig 前后两阶段剔除无线包与残留，清理 `/etc/config/wireless` 与 LuCI 无线菜单 |
-| 第三方组件 | MaoFan、Lucky、wrtupdate、OpenClash Meta 内核 | 仓库地址、分支与固定 commit 统一维护在 `scripts/third-party-sources.sh`；固定 commit 保证可复现，支持自动升级 PR（OpenClash Meta 内核需同步 sha256，保持人工升级） |
+| 第三方组件 | MaoFan、Lucky、wrtupdate、Nikki（含 `luci-app-nikki` / `nikki` / `mihomo-meta`） | 仓库地址、分支与固定 commit 统一维护在 `scripts/third-party-sources.sh`；固定 commit 保证可复现，支持自动升级 PR |
 | 在线固件升级 | `luci-app-wrtupdate` + `wrtupdate`（固定 commit） | 通用插件，默认 `scheme=auto` 适配本仓库 Release；菜单 **系统 → 固件在线升级**，默认仅检查/下载/校验，不自动刷写 |
 
 ## 两个关键构建约束
@@ -91,7 +91,7 @@
 3. 为 `main` 配置 Ruleset，要求 `validate-configs` 与 PR 编译检查通过后再合并；未配置 required checks 时 auto-merge 会不等校验直接合并。
 4. auto-merge 合并后由 `trigger-build-after-merge.yml` 通过 `workflow_dispatch` 显式触发 `build-openwrt.yml`，不依赖 `GITHUB_TOKEN` 产生的 push 事件。
 
-自动升级只处理同时定义了 `*_REPO` / `*_BRANCH` / `*_COMMIT` 的组件（MaoFan、Lucky、wrtupdate）。`OPENCLASH_CORE_COMMIT` 因为还绑定了 `OPENCLASH_CORE_SHA256_ARM64`，不在自动升级范围内，需要人工同步 commit 与 sha256。
+自动升级处理 `scripts/third-party-sources.sh` 中同时定义了 `*_REPO` / `*_BRANCH` / `*_COMMIT` 的组件（MaoFan、Lucky、wrtupdate、Nikki）。本仓库不使用 `smartdns` 与 `openwrt_helloworld`，DNS 由 Nikki 接管。
 
 ### 分支保护与 PR 流程
 
@@ -132,10 +132,9 @@
 │  ├─ third-party-sources.sh # 第三方依赖固定 commit
 │  ├─ customize.sh           # feeds update 前自定义入口
 │  ├─ diy-1-settings.sh      # IP/主机名/主题/状态页署名/apk 镜像
-│  ├─ diy-2-packages.sh      # 克隆 MaoFan/Lucky + 上游包修复
+│  ├─ diy-2-packages.sh      # 克隆 MaoFan/Lucky/wrtupdate/Nikki 套件 + 上游包修复
 │  ├─ diy-3-fix_mbedtls.sh   # mbedtls GCC14 修复
 │  ├─ diy-4-nowifi.sh        # NOWIFI 预处理
-│  ├─ diy-5-openclash.sh     # OpenClash keep.d 与 Meta 内核打包
 │  ├─ diy-6-wrtupdate.sh     # 写入 /etc/wrtupdate-version 与默认 /etc/config/wrtupdate
 │  └─ verify-build.sh        # 编译后硬性校验
 └─ README.md / AGENTS.md / LICENSE

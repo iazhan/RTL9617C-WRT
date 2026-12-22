@@ -2,10 +2,8 @@
 # ================================================
 # third-party-sources.sh - 第三方仓库固定版本
 # ================================================
-# 只保留本设备配置实际用到的第三方包，全部固定 commit 保证可复现。
-#
-# 注意：OpenClash 直接使用 immortalwrt/luci feed 内置的 luci-app-openclash，
-# 不再从第三方仓库克隆同名包，避免重复包定义。
+# 注意：Nikki 三件套（luci-app-nikki / nikki / mihomo-meta）统一来自
+# nikkinikki-org/OpenWrt-nikki，不再使用 OpenClash。
 
 MAOFAN_REPO="https://github.com/huladabang/luci-theme-maofan"
 MAOFAN_BRANCH="main"
@@ -19,12 +17,9 @@ WRTUPDATE_REPO="https://github.com/iazhan/luci-app-wrtupdate"
 WRTUPDATE_BRANCH="main"
 WRTUPDATE_COMMIT="91b9c08290991365590d4fa2043526ceaa1065cc"
 
-# OpenClash 的 Meta 内核（clash_meta）不在插件包里，单独放在 core 分支。
-# 固定 commit + tar.gz 的 sha256，构建时直接打进镜像。
-OPENCLASH_CORE_RAW="https://raw.githubusercontent.com/vernesong/OpenClash"
-OPENCLASH_CORE_COMMIT="b39bb7f427773b2058e2458b05d2903165150a09"
-OPENCLASH_CORE_PATH="master/meta"
-OPENCLASH_CORE_SHA256_ARM64="aae510c46001b8784b1480be94c3c740db9b387e5419604abaafa4189cd99c6d"
+NIKKI_REPO="https://github.com/nikkinikki-org/OpenWrt-nikki"
+NIKKI_BRANCH="main"
+NIKKI_COMMIT="2f47af550bc2562f103b4966f494e456b0e0b931"
 
 git_sparse_clone_pinned() {
   local branch="$1"
@@ -68,7 +63,7 @@ emit_third_party_markdown() {
 - \`maofan-stun\`: [huladabang/luci-theme-maofan@${MAOFAN_COMMIT}](https://github.com/huladabang/luci-theme-maofan/commit/${MAOFAN_COMMIT})
 - \`luci-app-lucky\` / \`lucky\`: [gdy666/luci-app-lucky@${LUCKY_COMMIT}](https://github.com/gdy666/luci-app-lucky/commit/${LUCKY_COMMIT})
 - \`wrtupdate\` / \`luci-app-wrtupdate\`: [iazhan/luci-app-wrtupdate@${WRTUPDATE_COMMIT}](https://github.com/iazhan/luci-app-wrtupdate/commit/${WRTUPDATE_COMMIT})
-- \`clash_meta\`（OpenClash Meta 内核）: [vernesong/OpenClash@${OPENCLASH_CORE_COMMIT}](https://github.com/vernesong/OpenClash/commit/${OPENCLASH_CORE_COMMIT})
-- \`luci-app-openclash\`: 使用上游 \`immortalwrt/luci\` feed 内置包
+- \`nikki\` / \`luci-app-nikki\` / \`mihomo-meta\`: [nikkinikki-org/OpenWrt-nikki@${NIKKI_COMMIT}](https://github.com/nikkinikki-org/OpenWrt-nikki/commit/${NIKKI_COMMIT})
+- \`mihomo\`（Nikki 使用的 Meta 内核，源码编译，版本由固定 commit 内 \`mihomo-meta/Makefile\` 决定）: [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)
 EOF
 }
