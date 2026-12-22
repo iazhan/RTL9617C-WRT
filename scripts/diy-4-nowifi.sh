@@ -30,9 +30,9 @@ echo "▶️ NOWIFI=true，开始剔除无线相关包"
 
 # ---- 1. 改写 target 的包列表：这一步才真正决定包会不会进 rootfs ----
 nowifi_prune_package_lists \
-  target/linux/rtl9617c/image/*.mk \
-  target/linux/rtl9617c/image/Makefile \
-  target/linux/rtl9617c/Makefile \
+  target/linux/taurus/image/*.mk \
+  target/linux/taurus/image/Makefile \
+  target/linux/taurus/Makefile \
   include/target.mk
 
 # ---- 2. 关掉无线栈目录下的全部子包 ----

@@ -17,7 +17,7 @@ SRC="${1:?usage: verify-build.sh <openwrt-dir> <config-file>}"
 CFG_SRC="${2:-}"
 
 SRC="$(cd "$SRC" && pwd)"
-FW_DIR="${SRC}/bin/targets/rtl9617c/generic"
+FW_DIR="${SRC}/bin/targets/taurus/generic"
 
 echo "===== [verify] firmware images ====="
 ls -lh "${FW_DIR}"/*.itb
@@ -75,9 +75,9 @@ for pkg in "${REQUIRED_PKGS[@]}"; do
 done
 
 echo "===== [verify] AES hardware crypto compiled into kernel ====="
-KCFG="$(find "${SRC}/build_dir" -path '*/linux-rtl9617c_generic/linux-*/.config' -print -quit 2>/dev/null || true)"
+KCFG="$(find "${SRC}/build_dir" -path '*/linux-taurus_generic/linux-*/.config' -print -quit 2>/dev/null || true)"
 if [ -z "${KCFG}" ]; then
-  KCFG="$(find "${SRC}/build_dir" -path '*linux-rtl9617c_generic*' -name .config -print -quit 2>/dev/null || true)"
+  KCFG="$(find "${SRC}/build_dir" -path '*linux-taurus_generic*' -name .config -print -quit 2>/dev/null || true)"
 fi
 if [ -z "${KCFG}" ]; then
   echo "FAIL: compiled kernel .config not found"

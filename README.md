@@ -10,7 +10,7 @@
 | --- | --- |
 | 设备 | 友华 PT1500-H01 2.5G（纯有线，无 Wi-Fi、无 FXS 电话口） |
 | Profile | `youhua_pt1500_h01_2p5g` |
-| 平台 | `rtl9617c / generic`（RTL9617C / Taurus，ARM64） |
+| 平台 | `taurus / generic`（RTL9617C / Taurus，ARM64） |
 | 上游源码 | [`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt) (`master`) |
 | 上游软件源 | [`crysister/rtl9617c-packages`](https://github.com/crysister/rtl9617c-packages)、`crysister/rtl9617c-toys` |
 | 默认配置 | `configs/PT1500-H01.config` + `configs/PT1500-H01.cfg` |
