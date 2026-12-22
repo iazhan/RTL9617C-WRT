@@ -1,0 +1,115 @@
+name: 自动更新第三方组件
+
+on:
+  schedule:
+    # 每周一 03:00 UTC（北京时间 11:00）检查一次上游分支
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-third-party
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: 检查并创建升级 PR
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 检查 PAT
+        env:
+          GH_TOKEN: ${{ secrets.THIRD_PARTY_UPDATE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "❌ 缺少 secrets.THIRD_PARTY_UPDATE_TOKEN，请配置具备 Contents / Pull requests 读写权限的 PAT"
+            exit 1
+          fi
+
+      - name: 检出仓库
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          token: ${{ secrets.THIRD_PARTY_UPDATE_TOKEN }}
+
+      - name: 检查是否已有未合并的更新 PR
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.THIRD_PARTY_UPDATE_TOKEN }}
+        run: |
+          set -euo pipefail
+          existing="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json number,headRefName \
+            --jq '[.[] | select(.headRefName | startswith("auto/third-party-"))] | first | .number // empty')"
+          if [ -n "$existing" ]; then
+            echo "ℹ️ 已有未合并的第三方更新 PR #${existing}，本次跳过"
+            echo "has_open_pr=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_open_pr=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 解析并更新固定 commit
+        id: bump
+        if: steps.guard.outputs.has_open_pr != 'true'
+        run: |
+          set -euo pipefail
+          source scripts/third-party-sources.sh
+          changed=false
+          summary="$RUNNER_TEMP/third-party-changes.md"
+          echo "| 组件 | 原 commit | 新 commit |" > "$summary"
+          echo "| --- | --- | --- |" >> "$summary"
+          # 只处理同时定义了 *_REPO / *_BRANCH / *_COMMIT 的组件；
+          # OPENCLASH_CORE_COMMIT 需要同步更新 sha256，保持人工升级。
+          for prefix in $(grep -oE '^[A-Z0-9]+_COMMIT=' scripts/third-party-sources.sh | sed 's/_COMMIT=$//'); do
+            repo_var="${prefix}_REPO"
+            branch_var="${prefix}_BRANCH"
+            commit_var="${prefix}_COMMIT"
+            repo="${!repo_var:-}"
+            branch="${!branch_var:-}"
+            current="${!commit_var:-}"
+            [ -n "$repo" ] && [ -n "$branch" ] || continue
+            latest="$(git ls-remote "$repo" "refs/heads/${branch}" | awk 'NR==1 {print $1}')"
+            if [ -z "$latest" ]; then
+              echo "❌ 无法获取 ${repo} 的 ${branch} 分支最新 commit"
+              exit 1
+            fi
+            if [ "$latest" != "$current" ]; then
+              sed -i "s|^${commit_var}=\"${current}\"|${commit_var}=\"${latest}\"|" scripts/third-party-sources.sh
+              echo "| ${prefix} | ${current:0:7} | ${latest:0:7} |" >> "$summary"
+              echo "${prefix}: ${current} -> ${latest}"
+              changed=true
+            fi
+          done
+          echo "changed=${changed}" >> "$GITHUB_OUTPUT"
+          if [ "$changed" = false ]; then
+            echo "✅ 所有第三方组件均为最新固定 commit"
+          fi
+
+      - name: 输出变更摘要
+        if: steps.guard.outputs.has_open_pr != 'true' && steps.bump.outputs.changed == 'true'
+        run: cat "$RUNNER_TEMP/third-party-changes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 创建 PR 并启用 auto-merge
+        if: steps.guard.outputs.has_open_pr != 'true' && steps.bump.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.THIRD_PARTY_UPDATE_TOKEN }}
+        run: |
+          set -euo pipefail
+          branch="auto/third-party-$(TZ=Asia/Shanghai date +%Y%m%d%H%M)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add scripts/third-party-sources.sh
+          git commit -m "chore: bump third-party sources"
+          git push origin "$branch"
+          {
+            echo "自动更新 \`scripts/third-party-sources.sh\` 中第三方组件的固定 commit。"
+            echo ""
+            cat "$RUNNER_TEMP/third-party-changes.md"
+            echo ""
+            echo "合并后将由 \`trigger-build-after-merge.yml\` 显式触发 \`build-openwrt.yml\`。"
+          } > "$RUNNER_TEMP/pr-body.md"
+          pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "chore: bump third-party sources" --body-file "$RUNNER_TEMP/pr-body.md")"
+          echo "已创建 PR: ${pr_url}"
+          gh pr merge "$pr_url" --auto --squash --delete-branch

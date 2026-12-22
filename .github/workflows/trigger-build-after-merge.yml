@@ -1,0 +1,25 @@
+name: 第三方更新合并后触发编译
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - main
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  trigger-build:
+    name: 显式触发 Build ImmortalWrt
+    if: github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'auto/third-party-')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 触发编译
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh workflow run build-openwrt.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "✅ 已显式触发 build-openwrt.yml（main）"

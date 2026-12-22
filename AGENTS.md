@@ -25,6 +25,11 @@ Do not compile on the Windows workstation; rely on GitHub CI.
 4. **Keep `# CONFIG_RUBY_ENABLE_YJIT is not set`** in configs and in `diy-1-settings.sh` on aarch64.
 5. **NOWIFI must be enforced at Makefile level** before defconfig (`diy-4-nowifi.sh`) and re-pruned after defconfig (`post-defconfig`).
 
+## Branch Protection & PR Workflow
+Third-party packages in `scripts/third-party-sources.sh` are pinned by commit and synced by `.github/workflows/update-third-party.yml` (scheduled/manual PR + auto-merge). `OPENCLASH_CORE_COMMIT` is excluded from auto-bump because its tarball also has a pinned sha256; update it manually.
+
+`main` should be protected by a GitHub Ruleset requiring the `validate` and `编译 PT1500-H01` status checks, with an empty Bypass list. Once enabled, **direct pushes to `main` are rejected** (`GH013: required status checks are expected`), even for admins. Make changes on a feature/fix branch, push it, and open a PR; PR builds compile but do not publish a Release. Merging to `main` runs the normal build/release; `auto/third-party-*` PR merges are followed by `trigger-build-after-merge.yml` dispatching `build-openwrt.yml` explicitly. Only add a Ruleset bypass actor/role if the user explicitly asks.
+
 ## Naming & Style
 - POSIX-friendly bash with `set -euo pipefail`; LF line endings only (enforced by `.gitattributes`).
 - `diy-<number>-<description>.sh` naming is required by `prepare-openwrt.sh`.
