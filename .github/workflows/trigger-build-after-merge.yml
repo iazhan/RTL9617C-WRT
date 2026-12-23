@@ -12,9 +12,10 @@ permissions:
 
 jobs:
   trigger-build:
-    name: 显式触发 Build ImmortalWrt
+    name: 显式触发 ImmortalWrt 编译
     if: github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'auto/third-party-')
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: 触发编译
         env:

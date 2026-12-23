@@ -28,7 +28,7 @@ Do not compile on the Windows workstation; rely on GitHub CI.
 ## Branch Protection & PR Workflow
 Third-party packages in `scripts/third-party-sources.sh` are pinned by commit and synced by `.github/workflows/update-third-party.yml` (scheduled/manual PR + auto-merge).
 
-`main` should be protected by a GitHub Ruleset requiring the `validate` and `编译 PT1500-H01` status checks, with an empty Bypass list. Once enabled, **direct pushes to `main` are rejected** (`GH013: required status checks are expected`), even for admins. Make changes on a feature/fix branch, push it, and open a PR; PR builds compile but do not publish a Release. Merging to `main` runs the normal build/release; `auto/third-party-*` PR merges are followed by `trigger-build-after-merge.yml` dispatching `build-openwrt.yml` explicitly. Only add a Ruleset bypass actor/role if the user explicitly asks.
+`main` should be protected by a GitHub Ruleset requiring the `配置校验` and `编译 PT1500-H01` status checks, with an empty Bypass list. Once enabled, **direct pushes to `main` are rejected** (`GH013: required status checks are expected`), even for admins. Make changes on a feature/fix branch, push it, and open a PR; PR builds compile but do not publish a Release. Merging to `main` runs the normal build/release; `auto/third-party-*` PR merges are followed by `trigger-build-after-merge.yml` dispatching `build-openwrt.yml` explicitly. Only add a Ruleset bypass actor/role if the user explicitly asks.
 
 ## Naming & Style
 - POSIX-friendly bash with `set -euo pipefail`; LF line endings only (enforced by `.gitattributes`).

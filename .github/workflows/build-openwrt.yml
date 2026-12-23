@@ -1,4 +1,4 @@
-name: Build ImmortalWrt
+name: 编译 ImmortalWrt
 
 on:
   push:
@@ -27,12 +27,11 @@ on:
         default: 'false'
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 concurrency:
   group: build-openwrt-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # 上游：crysister/rtl9617c-immortalwrt（master，Linux 6.18）
@@ -44,6 +43,7 @@ jobs:
   matrix:
     name: 生成编译矩阵
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
@@ -370,7 +370,7 @@ jobs:
 
       - name: 上传固件到 Artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: steps.organize.outputs.status == 'success'
+        if: github.event_name != 'pull_request' && steps.organize.outputs.status == 'success'
         with:
           name: ImmortalWrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
           path: ${{ env.FIRMWARE }}
