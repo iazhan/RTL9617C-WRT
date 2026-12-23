@@ -8,12 +8,12 @@ on:
         required: true
         default: 'PT1500-H01'
       ssh_debug:
-        description: '是否开启 SSH 调试 (true/false)'
+        description: '是否开启 SSH 调试，仅私有仓库可用 (true/false)'
         required: false
         default: 'false'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: manual-build-${{ github.ref }}-${{ github.event.inputs.config_name }}
@@ -28,6 +28,8 @@ env:
 jobs:
   build:
     name: 手动编译 [${{ github.event.inputs.config_name }}]
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 360
 
@@ -100,7 +102,7 @@ jobs:
 
       - name: SSH 调试连接
         uses: mxschmitt/action-tmate@c0afd6f790e3a5564914980036ebf83216678101
-        if: github.event.inputs.ssh_debug == 'true'
+        if: github.event.inputs.ssh_debug == 'true' && github.event.repository.private == true
         timeout-minutes: 30
 
       - name: 克隆源码
