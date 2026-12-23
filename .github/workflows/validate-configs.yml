@@ -39,16 +39,16 @@ jobs:
               echo "ℹ️ 跳过模板配置: $f"
               continue
             fi
-            grep -q '^CONFIG_TARGET_rtl9617c=y' "$f" || {
-              echo "❌ $f 缺少 CONFIG_TARGET_rtl9617c=y"
+            grep -q '^CONFIG_TARGET_taurus=y' "$f" || {
+              echo "❌ $f 缺少 CONFIG_TARGET_taurus=y"
               exit 1
             }
-            grep -q '^CONFIG_TARGET_rtl9617c_generic=y' "$f" || {
-              echo "❌ $f 缺少 CONFIG_TARGET_rtl9617c_generic=y"
+            grep -q '^CONFIG_TARGET_taurus_generic=y' "$f" || {
+              echo "❌ $f 缺少 CONFIG_TARGET_taurus_generic=y"
               exit 1
             }
-            grep -qE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_[A-Za-z0-9_]+=y' "$f" || {
-              echo "❌ $f 缺少目标设备 profile (CONFIG_TARGET_rtl9617c_generic_DEVICE_*=y)"
+            grep -qE '^CONFIG_TARGET_taurus_generic_DEVICE_[A-Za-z0-9_]+=y' "$f" || {
+              echo "❌ $f 缺少目标设备 profile (CONFIG_TARGET_taurus_generic_DEVICE_*=y)"
               exit 1
             }
             # 不可裁剪核心包

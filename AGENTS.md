@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-This repository is a GitHub Actions build wrapper for `crysister/rtl9617c-immortalwrt` (branch `master`, Linux 6.18), targeting Youhua **PT1500-H01 2.5G** (`youhua_pt1500_h01_2p5g`, target `rtl9617c/generic`). It is not the ImmortalWrt source tree itself.
+This repository is a GitHub Actions build wrapper for `crysister/rtl9617c-immortalwrt` (branch `master`, Linux 6.18), targeting Youhua **PT1500-H01 2.5G** (`youhua_pt1500_h01_2p5g`, target `taurus/generic`). It is not the ImmortalWrt source tree itself.
 
 - `configs/`: paired build inputs `*.config` + `*.cfg`
 - `scripts/`: pre-build helpers (`prepare-openwrt.sh`, shared `lib-*.sh`, numbered `diy-*.sh`) and post-build `verify-build.sh`

@@ -157,8 +157,8 @@ jobs:
 
           fail=0
           for sym in \
-            CONFIG_TARGET_rtl9617c=y \
-            CONFIG_TARGET_rtl9617c_generic=y; do
+            CONFIG_TARGET_taurus=y \
+            CONFIG_TARGET_taurus_generic=y; do
             grep -qx "$sym" .config || { echo "❌ defconfig 后缺少 $sym"; fail=1; }
           done
           while IFS= read -r sym; do
@@ -225,7 +225,7 @@ jobs:
         if: steps.compile.outputs.status == 'success'
         run: |
           set -euo pipefail
-          cd openwrt/bin/targets/rtl9617c/generic
+          cd openwrt/bin/targets/taurus/generic
           rm -rf packages
           echo "FIRMWARE=$PWD" >> $GITHUB_ENV
 

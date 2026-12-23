@@ -220,8 +220,8 @@ jobs:
 
           # 1) 目标平台与设备 profile
           for sym in \
-            CONFIG_TARGET_rtl9617c=y \
-            CONFIG_TARGET_rtl9617c_generic=y; do
+            CONFIG_TARGET_taurus=y \
+            CONFIG_TARGET_taurus_generic=y; do
             if grep -qx "$sym" .config; then
               echo "OK: $sym"
             else
@@ -265,8 +265,8 @@ jobs:
             CONFIG_CRYPTO_DEV_REALTEK_TAURUS \
             CONFIG_CRYPTO_AES_ARM64 \
             CONFIG_CRYPTO_AES_ARM64_CE; do
-            if grep -qx "${sym}=y" target/linux/rtl9617c/config-6.18; then
-              echo "OK: ${sym}=y (target/linux/rtl9617c/config-6.18)"
+            if grep -qx "${sym}=y" target/linux/taurus/config-6.18; then
+              echo "OK: ${sym}=y (target/linux/taurus/config-6.18)"
             else
               echo "❌ 上游目标配置缺少 ${sym}=y"
               fail=1
@@ -274,7 +274,7 @@ jobs:
           done
 
           [ "$fail" -eq 0 ] || exit 1
-          grep -E '^CONFIG_TARGET_(rtl9617c|.*DEVICE)|^CONFIG_PACKAGE_(rtl9617c|kmod-rtl9617c|luci-theme)' .config | head -20
+          grep -E '^CONFIG_TARGET_(taurus|.*DEVICE)|^CONFIG_PACKAGE_(rtl9617c|kmod-rtl9617c|luci-theme)' .config | head -20
 
           # defconfig 会把被 select 的符号重新算回 y，NOWIFI 配置需要在这里再修剪一次
           bash "$GITHUB_WORKSPACE/scripts/prepare-openwrt.sh" post-defconfig
@@ -428,7 +428,7 @@ jobs:
               EXT="${base##*.}"
             fi
 
-            # 常见：<prefix>-rtl9617c-generic-<device>-(squashfs|initramfs)-(sysupgrade|recovery).<ext>
+            # 常见：<prefix>-taurus-generic-<device>-(squashfs|initramfs)-(sysupgrade|recovery).<ext>
             DEVICE="unknown"
             if [[ "$base" =~ ^[^-]+-[^-]+-[^-]+-(.+)-(squashfs|initramfs)-(factory|sysupgrade|recovery)\..+$ ]]; then
               DEVICE="${BASH_REMATCH[1]}"
@@ -512,7 +512,7 @@ jobs:
             echo "| 项目 | 内容 |"
             echo "|------|------|"
             echo "| 🎯 设备 | 友华 PT1500-H01 2.5G（RTL9617C / Taurus） |"
-            echo "| 🧩 平台 | \`rtl9617c / generic\`（配置 \`${CONFIG}\`） |"
+            echo "| 🧩 平台 | \`taurus / generic\`（配置 \`${CONFIG}\`） |"
             echo "| 🌐 管理地址 | \`${DEFAULT_IP}\`（用户 \`root\`，无密码） |"
             echo "| 🎨 默认主题 | \`${DEFAULT_THEME}\` |"
             if [ "$NOWIFI" = "true" ]; then

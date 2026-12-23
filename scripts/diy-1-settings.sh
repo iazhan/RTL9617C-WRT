@@ -118,7 +118,7 @@ fi
 
 # ---- WiFi 默认名称和密码（NOWIFI 时跳过）----
 if [ "$NOWIFI" != "true" ]; then
-  WIFI_SH=$(find ./target/linux/rtl9617c/base-files/etc/uci-defaults/ -type f -name "*set-wireless.sh" 2>/dev/null || true)
+  WIFI_SH=$(find ./target/linux/taurus/base-files/etc/uci-defaults/ -type f -name "*set-wireless.sh" 2>/dev/null || true)
   WIFI_UC="./package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
   if [ -n "$WIFI_SH" ] && [ -f "$WIFI_SH" ]; then
     [ -n "$WIFI_SSID" ] && sed -i "s/BASE_SSID='.*'/BASE_SSID='${WIFI_SSID_ESCAPED}'/g" "$WIFI_SH"
