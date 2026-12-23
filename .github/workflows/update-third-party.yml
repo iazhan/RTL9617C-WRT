@@ -2,8 +2,8 @@ name: 自动更新第三方组件
 
 on:
   schedule:
-    # 每周一 03:00 UTC（北京时间 11:00）检查一次上游分支
-    - cron: '0 3 * * 1'
+    # 每天 03:00 UTC（北京时间 11:00）检查一次上游分支
+    - cron: '0 3 * * *'
   workflow_dispatch:
 
 permissions:
