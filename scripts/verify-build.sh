@@ -54,7 +54,7 @@ if [ -n "${CFG_SRC}" ] && [ -f "${CFG_SRC}" ] && \
   REQUIRED_PKGS+=(kmod-rtl9617c-dpi)
 fi
 # 配置里启用的可选包，同样必须出现在 manifest
-for opt in luci-app-openclash lucky luci-app-lucky; do
+for opt in luci-app-nikki nikki mihomo-meta lucky luci-app-lucky; do
   if [ -n "${CFG_SRC}" ] && [ -f "${CFG_SRC}" ] && \
      grep -q "^CONFIG_PACKAGE_${opt}=y" "${CFG_SRC}"; then
     REQUIRED_PKGS+=("${opt}")

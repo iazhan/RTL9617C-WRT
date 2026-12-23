@@ -29,10 +29,10 @@
 | 硬件加密 | 内核内建 `CONFIG_CRYPTO_DEV_REALTEK_TAURUS`、`CONFIG_CRYPTO_AES_ARM64`、`CONFIG_CRYPTO_AES_ARM64_CE` | 编译期与编译后双重校验，AES 硬件加密不占主核 |
 | 界面与主题 | `luci` + `luci-ssl`、`luci-theme-maofan`、`luci-app-maofan` / `maofan-data` / `maofan-stun`、`luci-theme-bootstrap`、`default-settings`、`zoneinfo-asia` | 简体中文，默认 MaoFan（固定 commit，首次启动自动激活），Bootstrap 备用；状态页显示构建署名 |
 | 时区 / 面板灯 | `config_generate` 固化 `CST-8` / `Asia/Shanghai`、`ntp.aliyun.com` + `time.google.com`；`board.d/01_leds` | 不静态写入 `/etc/config/system`，由 `board_name` 自动生成 WAN + LAN2/3/4 网口灯 trigger（2.5G LAN1 灯由 RTL8221B 硬件驱动） |
-| 透明代理 / 内网穿透 | `luci-app-openclash`（上游 feed 内置）+ `clash_meta` 内核、`lucky` + `luci-app-lucky` | OpenClash 开箱可用，Meta 内核打包进镜像（下载失败仅告警）；Lucky 固定 commit |
+| 透明代理 / 内网穿透 | `luci-app-nikki` + `nikki` + `mihomo-meta` 内核、`lucky` + `luci-app-lucky` | Nikki 开箱可用（mihomo Meta 内核源码编译随镜像打包）；Lucky 固定 commit |
 | 常用工具 | `ttyd` / `luci-app-ttyd`、`luci-app-upnp`、`watchcat` / `luci-app-watchcat`、`luci-app-autoreboot`、`luci-app-wol`、`curl`、`iperf3`、`ethtool-full`、`htop`、`tcpdump-mini`、`openssh-sftp-server` | 中文语言包、UPnP、断网守护、定时重启、网络唤醒、2.5G 测速与 SFTP 支持 |
 | 纯有线（NOWIFI） | `NOWIFI=true`、`diy-4-nowifi.sh`、`post-defconfig` | defconfig 前后两阶段剔除无线包与残留，清理 `/etc/config/wireless` 与 LuCI 无线菜单 |
-| 第三方组件 | MaoFan（`89b5af1`）、Lucky（`c173056`）、OpenClash Meta 内核（`b39bb7f`） | 固定 commit 保证可复现，Release 页面自动列出 |
+| 第三方组件 | MaoFan、Lucky、wrtupdate、Nikki（含 `luci-app-nikki` / `nikki` / `mihomo-meta`） | 仓库地址、分支与固定 commit 统一维护在 `scripts/third-party-sources.sh`；固定 commit 保证可复现，支持自动升级 PR |
 | 在线固件升级 | `luci-app-wrtupdate` + `wrtupdate`（固定 commit） | 通用插件，默认 `scheme=auto` 适配本仓库 Release；菜单 **系统 → 固件在线升级**，默认仅检查/下载/校验，不自动刷写 |
 
 ## 两个关键构建约束
@@ -70,6 +70,43 @@
 
 详细配置、manifest 格式与故障排查见插件仓库 `README.md`。
 
+## 工作流说明
+
+| 工作流 | 文件 | 作用 |
+| --- | --- | --- |
+| 自动编译 | `.github/workflows/build-openwrt.yml` | 代码变更后自动构建，支持矩阵遍历 `configs/*.config`；PR 只编译不出 Release |
+| 手动编译 | `.github/workflows/manual-build.yml` | 在 Actions 页面手动指定配置名称进行构建 |
+| 上游更新检查 | `.github/workflows/check-update.yml` | 检查 `crysister/rtl9617c-immortalwrt` 是否有新提交 |
+| 定时触发 | `.github/workflows/schedule-build.yml` | 配合仓库变量按计划触发构建 |
+| 配置校验 | `.github/workflows/validate-configs.yml` | 校验 `.config`、`.cfg`、脚本命名 / 语法与禁用命令 |
+| 第三方组件升级 | `.github/workflows/update-third-party.yml` | 定时检查 `scripts/third-party-sources.sh` 对应上游分支，有更新时创建 PR 并启用 auto-merge |
+| 合并后触发编译 | `.github/workflows/trigger-build-after-merge.yml` | `auto/third-party-*` PR 合并后显式触发 `build-openwrt.yml` |
+
+### 第三方组件自动升级配置
+
+`update-third-party.yml` 启动 auto-merge 前需要仓库完成以下设置：
+
+1. 在 **Settings → Secrets and variables → Actions** 新增 Secret：`THIRD_PARTY_UPDATE_TOKEN`。使用 Fine-grained PAT，至少授予本仓库 **Contents** 与 **Pull requests** 的读写权限。
+2. 在 **Settings → General** 勾选 **Allow auto-merge**。
+3. 为 `main` 配置 Ruleset，要求 `validate-configs` 与 PR 编译检查通过后再合并；未配置 required checks 时 auto-merge 会不等校验直接合并。
+4. auto-merge 合并后由 `trigger-build-after-merge.yml` 通过 `workflow_dispatch` 显式触发 `build-openwrt.yml`，不依赖 `GITHUB_TOKEN` 产生的 push 事件。
+
+自动升级处理 `scripts/third-party-sources.sh` 中同时定义了 `*_REPO` / `*_BRANCH` / `*_COMMIT` 的组件（MaoFan、Lucky、wrtupdate、Nikki）。本仓库不使用 `smartdns` 与 `openwrt_helloworld`，DNS 由 Nikki 接管。
+
+### 分支保护与 PR 流程
+
+`main` 分支建议配置 Ruleset 保护，要求以下两个 required checks：
+
+- `validate`（`Validate Configs & Scripts`）
+- `编译 PT1500-H01`（`Build ImmortalWrt` 中的实际编译任务）
+
+注意：
+
+- **不能直接 push 到 `main`**：Bypass list 为空时，直接推送会被 GitHub 拒绝（`GH013: required status checks are expected`），管理员也一样。
+- 正确流程：从 `main` 新建分支 → 提交并 push 分支 → 开 PR → 等待 `validate` 与 PR 编译通过 → 合并。PR 上的 `build-openwrt.yml` 只编译校验，不会发布 Release；合并到 `main` 后才走正常构建/发布流程。
+- 合并后如果 push 事件没有触发编译（例如使用 `GITHUB_TOKEN` 合并），或走的是 `auto/third-party-*` 自动升级 PR，则通过 `trigger-build-after-merge.yml` 或手动执行 `gh workflow run build-openwrt.yml --ref main` 显式触发。
+- 只有管理员在 Ruleset 的 **Bypass list** 中显式加入账号或角色后，才允许绕过检查直接推送 `main`。
+
 ## 目录结构
 
 ```text
@@ -79,6 +116,8 @@
 │  ├─ manual-build.yml       # 手动指定 config_name 编译（含可选 tmate 调试）
 │  ├─ check-update.yml       # 每 6 小时检查上游新提交并触发编译（状态存 Actions Cache）
 │  ├─ schedule-build.yml     # 定时触发（需仓库变量 ENABLE_SCHEDULE=true）
+│  ├─ trigger-build-after-merge.yml # auto/third-party-* PR 合并后显式触发编译
+│  ├─ update-third-party.yml # 定时检查第三方固定 commit，创建升级 PR 并启用 auto-merge
 │  └─ validate-configs.yml   # 配置/cfg/脚本命名/语法/禁用命令检查
 ├─ configs/
 │  ├─ PT1500-H01.config      # PT1500-H01 设备配置
@@ -93,10 +132,9 @@
 │  ├─ third-party-sources.sh # 第三方依赖固定 commit
 │  ├─ customize.sh           # feeds update 前自定义入口
 │  ├─ diy-1-settings.sh      # IP/主机名/主题/状态页署名/apk 镜像
-│  ├─ diy-2-packages.sh      # 克隆 MaoFan/Lucky + 上游包修复
+│  ├─ diy-2-packages.sh      # 克隆 MaoFan/Lucky/wrtupdate/Nikki 套件 + 上游包修复
 │  ├─ diy-3-fix_mbedtls.sh   # mbedtls GCC14 修复
 │  ├─ diy-4-nowifi.sh        # NOWIFI 预处理
-│  ├─ diy-5-openclash.sh     # OpenClash keep.d 与 Meta 内核打包
 │  ├─ diy-6-wrtupdate.sh     # 写入 /etc/wrtupdate-version 与默认 /etc/config/wrtupdate
 │  └─ verify-build.sh        # 编译后硬性校验
 └─ README.md / AGENTS.md / LICENSE
@@ -104,7 +142,7 @@
 
 ## 编译流程（GitHub Actions）
 
-1. 推送到 `main`（或手动触发 `Build ImmortalWrt` / `手动触发编译`）。
+1. 合并 PR 到 `main`（或在管理员配置了 Ruleset bypass 后直接推送 `main`），或手动触发 `Build ImmortalWrt` / `手动触发编译`（也可由上游更新检查或定时任务触发）。
 2. 工作流执行顺序：
    0. 生成统一构建版本号（`BUILD_VERSION` / `BUILD_TS` / `RELEASE_TAG`）
    1. 克隆 `crysister/rtl9617c-immortalwrt`

@@ -26,6 +26,16 @@ git_sparse_clone_pinned "$LUCKY_BRANCH" "$LUCKY_REPO" "$LUCKY_COMMIT" \
 git_sparse_clone_pinned "$WRTUPDATE_BRANCH" "$WRTUPDATE_REPO" "$WRTUPDATE_COMMIT" \
   wrtupdate luci-app-wrtupdate
 
+# ---- Nikki（mihomo 透明代理，固定 commit 稀疏克隆）----
+# luci-app-nikki/po 会自动生成 luci-i18n-nikki-zh-cn；mihomo-meta 从源码编译内核。
+git_sparse_clone_pinned "$NIKKI_BRANCH" "$NIKKI_REPO" "$NIKKI_COMMIT" \
+  nikki luci-app-nikki mihomo-meta
+# 默认 GeoIP/GeoSite 下载走 jsDelivr 镜像，避免首次启动直连 GitHub 超时（国内网络）
+if ! grep -q "geosite_url" package/nikki/files/nikki.conf; then
+  GEOX_BASE="https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release"
+  sed -i "s|^\(.*option 'dns_listen' '[^']*'\)\$|\1\n  option 'geosite_url' '${GEOX_BASE}/geosite.dat'\n  option 'geoip_mmdb_url' '${GEOX_BASE}/country.mmdb'\n  option 'geoip_dat_url' '${GEOX_BASE}/geoip.metadb'\n  option 'geoip_asn_url' '${GEOX_BASE}/GeoLite2-ASN.mmdb'|" package/nikki/files/nikki.conf
+fi
+
 # ---- 已知上游包修复（全部带版本/存在性守卫，上游已修复则不改）----
 
 # 1) ttyd 1.7.7 + libwebsockets 5.1.0：server.c 中 lws_service(context, 0)
