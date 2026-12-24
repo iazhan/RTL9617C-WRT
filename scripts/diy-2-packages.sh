@@ -26,6 +26,10 @@ git_sparse_clone_pinned "$LUCKY_BRANCH" "$LUCKY_REPO" "$LUCKY_COMMIT" \
 git_sparse_clone_pinned "$WRTUPDATE_BRANCH" "$WRTUPDATE_REPO" "$WRTUPDATE_COMMIT" \
   wrtupdate luci-app-wrtupdate
 
+# ---- 局域网设备唤醒（LAN-Wake，固定 commit）----
+mkdir -p package
+clone_pinned_repo "$LAN_WAKE_REPO" "$LAN_WAKE_BRANCH" "$LAN_WAKE_COMMIT" package/luci-app-lan-wake
+
 # ---- Nikki（mihomo 透明代理，固定 commit 稀疏克隆）----
 # luci-app-nikki/po 会自动生成 luci-i18n-nikki-zh-cn；mihomo-meta 从源码编译内核。
 git_sparse_clone_pinned "$NIKKI_BRANCH" "$NIKKI_REPO" "$NIKKI_COMMIT" \

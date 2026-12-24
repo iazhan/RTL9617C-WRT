@@ -30,9 +30,9 @@
 | 界面与主题 | `luci` + `luci-ssl`、`luci-theme-maofan`、`luci-app-maofan` / `maofan-data` / `maofan-stun`、`luci-theme-bootstrap`、`default-settings`、`zoneinfo-asia` | 简体中文，默认 MaoFan（固定 commit，首次启动自动激活），Bootstrap 备用；状态页显示构建署名 |
 | 时区 / 面板灯 | `config_generate` 固化 `CST-8` / `Asia/Shanghai`、`ntp.aliyun.com` + `time.google.com`；`board.d/01_leds` | 不静态写入 `/etc/config/system`，由 `board_name` 自动生成 WAN + LAN2/3/4 网口灯 trigger（2.5G LAN1 灯由 RTL8221B 硬件驱动） |
 | 透明代理 / 内网穿透 | `luci-app-nikki` + `nikki` + `mihomo-meta` 内核、`lucky` + `luci-app-lucky` | Nikki 开箱可用（mihomo Meta 内核源码编译随镜像打包）；Lucky 固定 commit |
-| 常用工具 | `ttyd` / `luci-app-ttyd`、`luci-app-upnp`、`watchcat` / `luci-app-watchcat`、`luci-app-autoreboot`、`luci-app-wol`、`curl`、`iperf3`、`ethtool-full`、`htop`、`tcpdump-mini`、`openssh-sftp-server` | 中文语言包、UPnP、断网守护、定时重启、网络唤醒、2.5G 测速与 SFTP 支持 |
+| 常用工具 | `ttyd` / `luci-app-ttyd`、`luci-app-upnp`、`watchcat` / `luci-app-watchcat`、`luci-app-autoreboot`、`luci-app-lan-wake`、`etherwake`、`curl`、`iperf3`、`ethtool-full`、`htop`、`tcpdump-mini`、`openssh-sftp-server` | 中文语言包、UPnP、断网守护、定时重启、局域网设备唤醒（LAN-Wake）、2.5G 测速与 SFTP 支持 |
 | 纯有线（NOWIFI） | `NOWIFI=true`、`diy-4-nowifi.sh`、`post-defconfig` | defconfig 前后两阶段剔除无线包与残留，清理 `/etc/config/wireless` 与 LuCI 无线菜单 |
-| 第三方组件 | MaoFan、Lucky、wrtupdate、Nikki（含 `luci-app-nikki` / `nikki` / `mihomo-meta`） | 仓库地址、分支与固定 commit 统一维护在 `scripts/third-party-sources.sh`；固定 commit 保证可复现，支持自动升级 PR |
+| 第三方组件 | MaoFan、Lucky、wrtupdate、Nikki（含 `luci-app-nikki` / `nikki` / `mihomo-meta`）、LAN-Wake | 仓库地址、分支与固定 commit 统一维护在 `scripts/third-party-sources.sh`；固定 commit 保证可复现，支持自动升级 PR |
 | 在线固件升级 | `luci-app-wrtupdate` + `wrtupdate`（固定 commit） | 通用插件，默认 `scheme=auto` 适配本仓库 Release；菜单 **系统 → 固件在线升级**，默认仅检查/下载/校验，不自动刷写 |
 
 ## 两个关键构建约束
