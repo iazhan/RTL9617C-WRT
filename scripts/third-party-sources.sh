@@ -7,15 +7,15 @@
 
 MAOFAN_REPO="https://github.com/huladabang/luci-theme-maofan"
 MAOFAN_BRANCH="main"
-MAOFAN_COMMIT="89b5af1e742555a44489b7154c128337ea28db13"
+MAOFAN_COMMIT="3de4a422ac5a512802bee6d0a44578afe6e663c2"
 
 LUCKY_REPO="https://github.com/gdy666/luci-app-lucky"
 LUCKY_BRANCH="main"
-LUCKY_COMMIT="c1730565c6df4ab30d345cf73584f03f5cc7bc8f"
+LUCKY_COMMIT="6a45642e369c70d8eb4ecb7aba092e2787d42dfb"
 
 WRTUPDATE_REPO="https://github.com/iazhan/luci-app-wrtupdate"
 WRTUPDATE_BRANCH="main"
-WRTUPDATE_COMMIT="91b9c08290991365590d4fa2043526ceaa1065cc"
+WRTUPDATE_COMMIT="01344be47a7f4b46414f61ab8b48abf1ba7324a4"
 
 LAN_WAKE_REPO="https://github.com/adminchenyu/LAN-Wake"
 LAN_WAKE_BRANCH="main"
